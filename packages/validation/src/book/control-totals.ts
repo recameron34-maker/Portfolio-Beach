@@ -297,7 +297,11 @@ function countedRows({ sheets, rows }: CountedFile): CountedRow[] {
 
 const amountsOf = (kind: BookKind): string[] =>
   BOOK_KIND_SPECS[kind].fields.filter(isMoney).map(({ key }) => key);
-const currencyOf = ({ values }: CountedRow): string => values.currency ?? '';
+/** The currency of a row. What a client may commit, and what it is reported in, have a field of their own. */
+const currencyOf = ({ values }: CountedRow): string =>
+  values.currency ?? values.inCurrency ?? values.reportingCurrency ?? '';
+const hasAmount = ({ kind, values }: CountedRow): boolean =>
+  amountsOf(kind).some((key) => (values[key] ?? null) !== null);
 const typeOf = ({ kind, values }: CountedRow): string => values[countedBy(kind).type ?? ''] ?? '';
 const vehicleOf = ({ vehicles }: CountedRow): string => vehicles[0] ?? '';
 function dateOf({ kind, values }: CountedRow): string {
@@ -557,10 +561,13 @@ export class ControlTotals {
     return (row.values[measure] ?? null) !== null || row.unread.includes(measure);
   }
 
-  /** The currency of a row; one without an amount is with the others when they have a single one. */
+  /**
+   * The currency of a row. One whose amounts nobody can read is with the others when they have a
+   * single one; one with an amount is in none until it is settled which.
+   */
   private currencyIn(row: CountedRow): string {
     const own = currencyOf(row);
-    if (own !== '' || row.unread.length === 0) return own;
+    if (own !== '' || row.unread.length === 0 || hasAmount(row)) return own;
     const others = distinct((this.sheets.get(row.sheet) ?? []).map(currencyOf));
     const [only = '', more] = others.filter((currency) => currency !== '');
     return more === undefined ? only : '';
@@ -642,6 +649,12 @@ export class ControlTotals {
 
     const out = this.outside(rows, place.measure, isIt);
     if (out.isAll) return out.reasons;
+    // What is in no currency yet can be in the one of this line.
+    const none = isCount ? [] : this.rowsOf({ ...place, currency: '' });
+    if (none.length > 0 && place.currency !== '') {
+      const together = this.outside([...rows, ...none], place.measure, isIt);
+      if (together.isAll) return together.reasons;
+    }
     const added = rows.length === 0 ? [] : this.addedWith(place, isIt);
     if (added.length > 0) return added;
     const unread = rows.filter((row) => row.unread.includes(place.measure));

@@ -3218,7 +3218,7 @@ The second reviews of the parts that were live ended while the sales part was be
 
 ### Session 74 (2026-12-23): issue 86, what holds no record puts none on record (decision 0041 D51, first part)
 
-**What was asked.** The owner loads the firm's own files from this morning on. The reader had been tried with the files we thought of. So four people who did not know its rules wrote about 480 made-up sheets the way a team keeps them and said what came out wrong. Three have reported so far: 113 faults. This release has the gravest of them; five builders have the rest.
+**What was asked.** The owner loads the firm's own files from this morning on. The reader had been tried with the files we thought of. So four AI agents that were not told its rules wrote about 480 made-up sheets the way a team keeps them and said what came out wrong. Three have reported so far: 113 faults. This release has the gravest of them; five builders have the rest.
 
 **What a person sees now that is different.**
 
@@ -3276,7 +3276,7 @@ The second reviews of the parts that were live ended while the sales part was be
 
 ### Session 77 (2026-12-23): issue 86, the file reader takes no rubbish (decision 0041 D51, the first part)
 
-**What was asked.** The owner's team loads its own spreadsheets. Most of what a team keeps holds no record of the portal, and most people press the button without reading every line. Four people who did not know the reader's rules wrote 491 made-up files (711 sheets) as such a team keeps them. The reader read 486 of the sheets, and offered 2,545 records.
+**What was asked.** The owner's team loads its own spreadsheets. Most of what a team keeps holds no record of the portal, and most people press the button without reading every line. Four AI agents that were not told the reader's rules wrote 491 made-up files (711 sheets) as such a team keeps them. The reader read 486 of the sheets, and offered 2,545 records.
 
 **What was wrong.** Task lists, bank accounts and bills became deals, investments or payments. Tables that add the book up by sector, year or sponsor became values of a company called after the file. A proposal the committee had declined became a commitment. The size of a deal on offer was taken for our own amount. What a sponsor's fund holds became ours. A call with its fee and its total on one row was counted twice, and today's value at the end of the working of a return was money received.
 
@@ -3290,6 +3290,84 @@ The second reviews of the parts that were live ended while the sales part was be
 
 **Joined.** The five touched the same places in the reader. Where two of them had a rule for the same thing it is one rule now, and four rules were added while joining: rows of nothing but our own vehicles hold nothing to record; the one investment a list is about is told from its title; the allocation of a deal to our vehicles is read as holdings; a page with labels never takes its name from the file.
 
-**Verified.** The numbers of the last run are in the pull request. Of the same 711 sheets the reader now reads 376 and offers 1,759 records. Four people with fresh eyes go through every one of the files before the second part is released, and their counts stand in that pull request.
+**Verified.** The numbers of the last run are in the pull request. Of the same 711 sheets the reader now reads 376 and offers 1,759 records. Four more AI agents go through every one of the files before the second part is released, and their counts stand in that pull request.
 
 **Left open.** Tables with the vehicles, clients, companies, funds, years or days across the top are still left out with words: the second part. The reader has no clock, so a day still to come raises no doubt. Revenue by quarter that does not say how long it covers is still read as twelve months, with a request to check it. A vehicle of ours that is called like any sponsor's fund, with nothing else on the sheet that says it is ours, gets a question it did not get before. Names already on record cannot help the reader yet.
+
+### Session 78 (2026-12-24): issue 86, an easy first sign-in (decision 0043)
+
+The owner wants to come in the first time without the key of 43 characters, and wants it easy for colleagues and still safe.
+
+**Built.**
+- *The owner, the first time:* on a portal nobody has come into yet, their own password is enough to begin. The page draws one code to scan with an authenticator app, asks for the six digits, and the portal is open. The same step takes the name of the firm.
+- *The owner, from then on:* the password and the six digits. The password alone opens nothing, sets up no second phone and shows no key.
+- *Colleagues:* an invitation is a message with a link and three steps, ready to copy. The code in it stands behind the `#`, which reaches no server.
+- *Guesses:* wrong passwords are counted for each address and for everybody together, and never hold up the full key or a colleague's link.
+- *Where it is explained:* `ChatGPT/hosting/README.md`, "Signing in", also with what to do when the site does not know the password.
+
+**Verified.** The numbers stand in the pull request. The code to scan was read back off the screen in a browser, and in the tests by a reader written apart from the maker. Two AI agents reviewed the sign-in, as a stranger and as the owner with colleagues; what they found and what became of it stands in decision 0043. No person has reviewed it. Earlier entries, decision 0041 and the handoff page called such agents people; that is put right.
+
+**Left open.** Passkeys, and a place the portal knows, so that the limit for everybody cannot keep the owner's password out: the next part.
+
+### Session 79 (2026-12-24): issue 86, how investor relations collects its client details
+
+- *Built:* a page in the private portal, **Guide > Investor relations** (`apps/web/src/private/InvestorRelationsPage.tsx`): five prompts to paste into the assistant the firm approved, each copied with one button, and a blank workbook with ten sheets (clients, their people, commitments, meetings and calls, requests, reporting needs, special terms, interest in new vehicles, key dates, questions and answers). The headings, the lists and the prompts come from one place, `investor-relations.ts`, so they cannot differ.
+- *Rules in every prompt:* only what a mail, a meeting or a file says, each row with its source, nothing guessed, no text of mails, no bank or identity details, nothing private about a person.
+- *Verified:* the page's tests, and a filled copy of the workbook read by the portal: the client commitments are taken, every other sheet is named and left out, and nothing on it becomes a wrong record.
+- *Open:* the pages and tables that keep the other nine sheets (`docs/handoff/plan-86/people.md`). They are to read exactly this workbook.
+
+### Session 80 (2026-12-24): issue 86, taking back what was added by mistake (decision 0041 D39, pull request 131)
+
+- *Built:* **Take this file back** on every approved file and form: the page says what leaves the book, what goes back to what it said before, and what stays because later work rests on it. One person asks with a reason, somebody else decides, and nothing is deleted. **Entered twice** joins two sponsors, funds, companies, clients or people, and can be undone. A later paper about the same holding and day replaces the earlier one, and both are kept (migrations 0092, 0095 and 0099).
+- *Somebody who works alone* decides from the second look, as with every other approval. The walk through the private portal does exactly that in each browser: it adds the workbook, takes it back, finds the book empty, adds it again and goes on from there.
+- *Verified:* a book saved by the live version opens with it, and every list answers. A second AI agent read the part and tried it; what it found is in the commits after `dce1741`. The numbers stand in the pull request.
+- *Open:* one row of a larger file cannot be taken back alone. A file of 7,800 rows takes about half a minute.
+
+### Session 81 (2026-12-24): issue 86, positions in other currencies (decision 0041 D26, pull request 132)
+
+- *Built:* every amount keeps the currency it was given in, and a total stands in US dollars by the rate of its day. Rates come from the sheet "Exchange rates" of the entry workbook, from a list or from a form, and never from anywhere else (migration 0101, docs/08 section 19). Without a rate the figures that need it stay open, and "What is missing" names the rate. No total adds up two currencies.
+- *Joined with taking back:* a rate leaves the book with the file that brought it, like every other record, and the audit trail says the currency of a record that left as it does of one that stayed.
+- *For the owner:* rows in other currencies of a workbook that was loaded before this release were held back. The workbook is added once more, and the portal takes only what is new in it.
+- *Verified:* the numbers stand in the pull request. A second AI agent read the part.
+- *Open:* `docs/handoff/plan-86/currencies.md`: the currency of an investment that has amounts cannot be changed (take its file back and load it again), and quarters from the accounting file are in US dollars.
+
+### Session 82 (2026-12-24): issue 86, the file reader's second half (decision 0041 D51, pull request 147)
+
+- *Built, by six AI agents, one theme each:* names across the top of a table; rows that are planned, approved or of a day to come; lines that hold our position and the company's own figures; what a cover says once for the whole workbook, and what stands on two sheets; which words are nobody's name; which way money went, on which day, and what stands under it. The rules stand in decision 0041, D51, "The second half".
+- *Joined with the currencies, and four faults found by that:* amounts in yen in a column of millions, a cover in one currency over a column of others, co-investments added up by fund, and payments under a tab called "Cash". Each has a test that failed first.
+- *Verified:* all tests of the reader (251 files, 6,080 tests); 1,369 made-up files read before and after each step, with every difference looked at.
+- *Open, and nothing wrong goes in for any of it:* a vehicle that stands only in the name of the file takes one click. A pivot table in tabular form, insurers' own names across the top and a list of more than 50 funds with a sum among them are left out or need a word. Approved deals carry no stage. "To be called in 2026" is read as all that is unfunded. Two sheets of 3,000 payments each take about ten seconds.
+
+### Session 83 (2026-12-24): issue 86, what investor relations keeps of its clients (decision 0041 D40, pull request 148)
+
+- *Built:* the other nine sheets of the investor relations workbook. Of each client: its status, who looks after it, how it decides; its people, meetings, requests, reports, special terms, interest and dates; and the approved answers for every investor (migration 0102, three tables and sixteen columns). A page "Investor relations" with what is due in ninety days, the sections on each client's page, a form for every record, and all that the book does for a record: approval, history, audit trail, Excel, taking back, joining two that are one.
+- *Read by an AI agent that built none of it.* It tried fifty cases and found ten things. Fixed, each with a test that failed first: one of two rows about a new record could not be approved alone; two clients that are joined lost what only one of them said; an amount written with its currency lost it; the audit trail kept words about people; two people with one office address became one; two terms, dates or reports became one; a yearly date loaded again became a second one; the pages of taking back and joining left out names and fields. One held already on the joined version. One is left: a client that was turned down is opened by its other rows, as for every kind (`docs/handoff/plan-86/left.md`).
+- *Goes along:* what the two AI agents that read taking back (D39) and the currencies (D26) found after the last release. What later rows were entered under stays when a form is taken back alone, and so does what a list between two others says. A currency is heard in a tab, a title, a cover, the name of a vehicle and the type of a payment; two columns of currencies are asked about; and "$ | 3,500,000", with the sign in a cell of its own, is read and no longer refused. Both agents were stopped after six hours to save tokens, with what they had open finished and tested.
+- *Also in pull request 147, after session 82 was written:* a record that a second file gives too stays when the first is taken back; a slow expression that CodeQL found; a list that a join had doubled; one test dealt out over many.
+- *Verified:* all tests of the reader (257 files, 6,291 tests); 1,369 made-up files read as in the last release; the pages of the book, of clients and of the private portal (2,268 tests); books saved by the last two releases open and answer every list. What else ran stands in the pull request.
+- *Open:* the days of the clients are not on the team schedule; a person with only the investor relations role cannot open the lists of records in the full app (in the private portal an editor can).
+
+### Session 84 (2026-12-24): issue 86, more room for papers on the host's paid plan (decision 0015, pull request 149)
+
+- *Built:* the private store keeps up to 4 GB of papers instead of 450 MB, and the page "Versions and team" says gigabytes where it means them. The owner took the host's paid plan, on which one store holds 10 GB and the first 5 GB are in the price. No table and no migration is touched.
+- *Verified:* the numbers stand in the pull request.
+- *Open:* a kept paper cannot be removed yet (`ChatGPT/hosting/README.md`). The account has to stay on the paid plan once more than 1 GB is kept.
+
+### Session 85 (2026-12-24): issue 86, a large import made easy, saving seen and sure, less on every page (decision 0041 D52, pull request 150)
+
+- *Built:* what a file leaves open is asked once per cause and no longer once per row: a name that stands on many rows, amounts with a sign against their type, a row that is on record with another value, an investment that no list names. One answer counts for all rows it is about, and at once. The reader settles by itself what the file proves: the vehicle of an investment from the file's own payments, and names that differ only in "The" or "and". After a file is added its page says what is left, how to settle it and what comes next, and one line says whether the work is saved. A request to the store has a time limit, a refusal that did not come from the store is said to be one, and a save that failed twice says so on every page. Fewer lines in the menu of the private portal, on Home, My work, What is missing and Records, and long tables of a large file are folded.
+- *Verified:* a made-up file of 5,617 rows with 234 rows to settle, through the site's own Worker and store in a browser: 12 presses settle and add everything, and the first version is saved 3 to 4 seconds after its page opens (about 30 before). The reader reads all 1,369 made-up files as the live version does. The book's tests of the API (857), validation (6,291), the web app (4,794, two corrected on the way) and the small packages (3,480) pass, and so does the walk through the private portal in a browser.
+- *Open:* the answers given on the page of a file are kept in that page only, so a reload before "Add to the book" asks again.
+
+### Session 86 (2026-12-24): logos that attach by themselves
+
+- *Built:* logos of sponsors and companies beside their names in the private portal (decision 0044). They come from one file, collected outside this repository from public lists and the firms' own websites, which the owner adds once on the new page Logos. Names are matched in the browser by a written rule, so none leaves the portal: a certain match is attached without a question, a likely one is shown for a yes or a no, and a person's word always wins. The private store has two new tables of its own. Logos stand in the lists of the portfolio, the vehicles, the commitments, the sponsors, the pipeline and the records, and beside the title of a position and a sponsor. On the owner's word a logo is also given by hand: **Add a logo** on the page of an investment or a sponsor and beside every name on the page Logos, chosen or pasted, and many at once by the names of their files; the browser cuts each to its edges, makes it small and sends it as a PNG. An upload now counts as kept only when the store itself says so: a page that a network answers with in between is told apart from the store, for logos and for papers.
+- *Verified:* tests first for the store's routes, the reading of the file, the matching, the page and the logos given by hand. In Chromium, over the site's own Worker and store and a made-up book with 152 sponsors and companies: the file (22.8 MB) was kept and read in about ten seconds, 121 names had their logo at once and 5 were asked about. Given by hand there: a photo-sized picture with a wide white edge, light letters on nothing, a drawing, a coloured ground and a pasted picture came out small and legible, and a broken file was refused with the reason. A look at the pages found one line shown twice, where two managers share one picture, and the matching offers each picture once since.
+- *Open:* managers whose websites refuse automated visitors have no logo in the file, which knows them by name. The full app has no place for the file. Whether logos may stand on papers that leave the firm is a question for the firm (decision 0044).
+
+### Session 87 (2026-12-25): text that is easy to read
+
+- *Built:* the owner worried that the colours and the type sizes would be hard for older members of the team (decision 0045). Everything is about 15% larger from the start: what is read stands at 15px (13 before), labels at 14, an axis at 13, with the rows, fields and gaps around them. **Text size** at the top of every page (in the menu on a phone) gives each person Small, Standard, Large or Largest, kept in their own browser. Every word has 7:1 on the page and the card, and the rules between rows can be seen. The styles stay written in the design's px; the build writes them in the reader's measure. The pages to sign in, to pair a phone and to manage access follow, and on a low screen the picture of the first one gives way to the field for the password.
+- *Found on the way and fixed for the whole app:* a field was 32px high whatever the size of its words, and lower than a finger needs on a phone; a long list opened beside its field, over the rest of the form; opening a list could scroll the page to its top; a word for screen readers made a page wider than the screen; the marks stayed small beside larger words; a field in the list of papers ran over the next column, the printed figures of a statement broke over two lines on a narrow phone, and the names of two records to join ran into each other.
+- *Verified:* tests first for the sizes, the choice and its place, the contrast of every pair of colours, the page to sign in, fields, lists, frames that scroll and marks. A walk of the private portal in Chromium passed every check: 61 pages on a screen, 60 on a phone, 57 by a colleague who may only read, with the largest text on a small screen, and 87 forms with each of their lists open. It looks for words over the next column and for broken figures from now on. The private area's own checks passed (113), and the website's (152). All 125 browser tests ran here and pass, but one that fails in this container before the change as well (the browser's own reader of PDF files takes the keyboard) and passes on GitHub; those of the file pages ran once more with the largest text. No person has looked at it yet.
+- *Open:* report files and the public website keep their own sizes. On a narrow phone with the largest text, a row reached with a keyboard can stand partly under the bar.

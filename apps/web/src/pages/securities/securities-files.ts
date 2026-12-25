@@ -1,4 +1,5 @@
 import type { CapitalStructure, PositionSecurities, SecurityHolding } from '@pb/contracts';
+import type { Amounts } from '../../lib/amounts.js';
 import { formatWholeDollars } from '../../lib/format.js';
 import { as, tableFile } from '../../lib/table-file.js';
 import type { FileColumn, TableFile } from '../../lib/table-file.js';
@@ -10,8 +11,10 @@ import type { Cell, ClassRow } from './words.js';
 
 /*
  * The classes of a company and what a sale pays them, as files (decision 0041, D31): each figure in
- * full, a note that is counted in dollars in dollars, and under the classes what they come to.
+ * full, a note that is counted in money in money, and under the classes what they come to. What
+ * they say in words of an amount is in the currency of the page, which `words` puts it in.
  */
+type InWords = Amounts['words'];
 
 type Read<Row> = FileColumn<Row>[2];
 
@@ -32,7 +35,9 @@ const unlessNone = (cell: Cell, value: string | null | undefined): string | null
   cell === NONE ? cell.text : value;
 const wordsOf = ({ text, sub }: Cell): string => (sub === undefined ? text : `${text} ${sub}`);
 
-const CLASSES: readonly FileColumn<Line<ClassLine, PositionSecurities>>[] = [
+const classColumns = (
+  words: InWords,
+): readonly FileColumn<Line<ClassLine, PositionSecurities>>[] => [
   [
     'Class',
     'text',
@@ -65,7 +70,7 @@ const CLASSES: readonly FileColumn<Line<ClassLine, PositionSecurities>>[] = [
     ofEach(({ cls, row }) => unlessNone(row.dividend, cls.terms?.dividendRate)),
   ],
   ['How it is paid', 'text', ofEach(({ row }) => row.dividend.sub)],
-  ['Conversion', 'text', ofEach(({ row }) => wordsOf(row.conversion))],
+  ['Conversion', 'text', ofEach(({ row }) => words(wordsOf(row.conversion)))],
   ['Our part of the class', 'percent', ofEach(({ cls }) => cls.ourPart)],
   [
     'Our ownership as converted',
@@ -78,13 +83,13 @@ const CLASSES: readonly FileColumn<Line<ClassLine, PositionSecurities>>[] = [
 ];
 
 /** The classes side by side, as the table has them. */
-export function classesFile(answer: PositionSecurities): TableFile {
+export function classesFile(answer: PositionSecurities, words: InWords): TableFile {
   const classes = inOrder(answer.classes).map((cls) => ({
     of: { cls, row: classRow(cls, answer) },
   }));
   return tableFile(
     'deal.classes',
-    CLASSES,
+    classColumns(words),
     classes.length > 1 ? [...classes, { total: answer }] : classes,
     { asOf: answer.asOf },
   );
@@ -127,9 +132,9 @@ const SALE: readonly FileColumn<Line<ClassPaid, CapitalStructure['sale']>>[] = [
   ],
 ];
 
-const CHANGES: readonly FileColumn<ChangeAt>[] = [
+const changeColumns = (words: InWords): readonly FileColumn<ChangeAt>[] => [
   ['Equity value', 'money', ({ point }) => point.value],
-  ['What changes', 'text', ({ words }) => words],
+  ['What changes', 'text', (change) => words(change.words)],
   ['We receive', 'money', ({ point }) => point.ourPayout],
 ];
 
@@ -143,6 +148,7 @@ const leftOut = ({ rights }: CapitalStructure): (readonly [string, string])[] =>
 export const saleFile = (
   answer: CapitalStructure,
   classes: readonly SecurityHolding[],
+  words: InWords,
 ): TableFile =>
   tableFile(
     'deal.sale',
@@ -150,7 +156,7 @@ export const saleFile = (
     [...paidInOrder(answer, classes).map((of) => ({ of })), { total: answer.sale }],
     {
       narrowed: [
-        ['Equity value of the company', formatWholeDollars(answer.sale.value)],
+        ['Equity value of the company', words(formatWholeDollars(answer.sale.value))],
         ...leftOut(answer),
       ],
       asOf: answer.asOf,
@@ -161,8 +167,9 @@ export const saleFile = (
 export const changesFile = (
   answer: CapitalStructure,
   classes: readonly SecurityHolding[],
+  words: InWords,
 ): TableFile =>
-  tableFile('deal.sale_changes', CHANGES, changesOf(answer, classes), {
+  tableFile('deal.sale_changes', changeColumns(words), changesOf(answer, classes), {
     narrowed: leftOut(answer),
     asOf: answer.asOf,
   });

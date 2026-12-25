@@ -570,13 +570,15 @@ describe('sheets that hold no records of their own', () => {
   });
 
   it('takes no table of dates, rates and remarks for figures of a company', () => {
+    // One of exchange rates is what it is (exchange-rates.test.ts).
+    const rates = table(
+      'Sheet1',
+      'As of|Currency|Rate to USD|Comment',
+      '2026-09-30|EUR|1.17|',
+      '2026-09-30|GBP|1.34|',
+    );
+    expect(seen(rates)).toMatchObject({ kind: 'exchange_rate', use: true });
     const tables = [
-      table(
-        'Sheet1',
-        'As of|Currency|Rate to USD|Comment',
-        '2026-09-30|EUR|1.17|',
-        '2026-09-30|GBP|1.34|',
-      ),
       table(
         'Sheet1',
         'Date|Comment',
@@ -852,7 +854,7 @@ describe('which column is what', () => {
       B: null,
       F: 'it is of an earlier date',
       G: 'it is worked out from other figures',
-      H: 'a holding has no place for it',
+      H: 'nothing this portal keeps of a holding goes by that name',
     });
   });
 
@@ -873,7 +875,7 @@ describe('which column is what', () => {
       Net: null,
     });
     expect(ledger.columns.map(({ reason }) => reason).slice(-2)).toEqual([
-      'it is part of another column, which has it already',
+      'it is the part of the amount that can be called again, and is read as that',
       'it is the net of the columns beside it',
     ]);
   });

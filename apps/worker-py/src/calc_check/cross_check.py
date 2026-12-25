@@ -16,6 +16,7 @@ from typing import Any, cast
 from calc_check import (
     CTX,
     credit,
+    currency,
     fit,
     fund,
     marks,
@@ -197,6 +198,8 @@ def check_case(case: dict[str, Any]) -> list[str]:
         problems.extend(uw.differences(fund.stated_answers(inp), ts, "stated"))
     elif kind == "after_a_sale":
         problems.extend(uw.differences(fund.after_a_sale_answers(inp), ts, "after a sale"))
+    elif kind == "currencies":
+        problems.extend(uw.differences(currency.answers(inp), ts, "currencies"))
     elif kind == "fund_account":
         # The IRR travels at ten places like every other figure and is compared to the last one.
         problems.extend(uw.differences(fund.commitment_account(inp), ts["account"], "account"))

@@ -650,12 +650,40 @@ describe('when the store does not answer', () => {
     expect(saved(store)).toEqual(['one', 'two']);
   });
 
+  it('counts how often a save did not get through, and tells it from a store that is silent', async () => {
+    const { desk, store } = await opened();
+    // The store is asked first who is signed in: that answer comes, and the save does not arrive.
+    store.takesSaves = false;
+    await add(desk, 'one');
+    await vi.advanceTimersByTimeAsync(PAUSE_MS);
+    expect(desk.view.trouble).toEqual({
+      kind: 'unreachable',
+      why: 'The private store does not answer.',
+      tries: 1,
+      isSave: true,
+    });
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(desk.view.trouble).toMatchObject({ tries: 2, isSave: true });
+    store.reachable = false;
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(desk.view.trouble).toMatchObject({ tries: 3, isSave: false });
+    store.takesSaves = store.reachable = true;
+    await desk.tryAgain();
+    expect(desk.view).toMatchObject({ unsaved: 0, trouble: null });
+    expect(saved(store)).toEqual(['one']);
+    // The next silence is counted from the start again.
+    store.reachable = false;
+    await add(desk, 'two');
+    await vi.advanceTimersByTimeAsync(PAUSE_MS);
+    expect(desk.view.trouble).toMatchObject({ tries: 1 });
+  });
+
   it('does not double a change whose save arrived but whose answer was lost', async () => {
     const { desk, store } = await opened();
     store.loseNextAnswer = true;
     await add(desk, 'one');
     await vi.advanceTimersByTimeAsync(PAUSE_MS);
-    expect(desk.view.trouble).toEqual({ kind: 'unreachable' });
+    expect(desk.view.trouble).toMatchObject({ kind: 'unreachable' });
     await add(desk, 'two');
     store.saveAs('Robin Sample', [
       { id: ID(5), name: 'one' },
@@ -712,7 +740,7 @@ describe('when the store does not answer', () => {
     const { desk, store } = await opened();
     store.reachable = false;
     await desk.check();
-    expect(desk.view.trouble).toEqual({ kind: 'unreachable' });
+    expect(desk.view.trouble).toMatchObject({ kind: 'unreachable' });
     await vi.advanceTimersByTimeAsync(3_600_000);
     await desk.check();
     expect(desk.view.trouble).toEqual({ kind: 'signed-out', away: true });
@@ -821,7 +849,7 @@ describe('when the engine stops', () => {
     engines[0]!.dead = true;
     await expect(desk.request(ask('GET', API))).rejects.toThrow(STOPS);
     await vi.advanceTimersByTimeAsync(0);
-    expect(desk.view.trouble).toEqual({ kind: 'unreachable' });
+    expect(desk.view.trouble).toMatchObject({ kind: 'unreachable' });
     store.reachable = true;
     await desk.check();
     expect(desk.view.trouble).toBeNull();

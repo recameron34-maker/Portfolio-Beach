@@ -1,5 +1,6 @@
 import type { BookKind } from '@pb/contracts';
 import { foldAccents } from '../linking.js';
+import { accountsAmong } from './bank-accounts.js';
 import { AT_THE_BANK } from './bank-lines.js';
 import { isClientLike } from './client-names.js';
 import { cellsUnder, isMoney, namedAt } from './columns.js';
@@ -49,7 +50,7 @@ const KNOWN_FOR_CERTAIN: ReadonlySet<BookKind> = new Set<BookKind>([
  * under its dates. That it is known for what it is says more. What a table adds up by is said as
  * it is: a trial balance is no list of bank accounts.
  */
-const UNKNOWN: ReadonlySet<string> = new Set([
+export const UNKNOWN: ReadonlySet<string> = new Set([
   'not_recognized',
   'which_kind',
   'which_way',
@@ -107,6 +108,7 @@ const PROVEN_BY: Partial<Record<BookKind, readonly string[]>> = {
   client_commitment: ['committed', 'commitmentDate', 'closingNumber', 'ownership'],
   deal: ['targetCommitment', 'stage', 'dealType', 'sector', 'geography', 'receivedDate'],
   fund_holding: ['fund', 'value', 'cost', 'ownership'],
+  exchange_rate: ['dollars'],
 };
 
 /** A column with its heading as it is compared, and what stands under it. */
@@ -206,6 +208,16 @@ function cellsThatTell(list: List, sign: CellSign): Found['cell'] {
       return cellsLike(list, LAYER);
     case 'holders':
       return cellsLike(list, HOLDERS, mostly);
+    case 'accounts': {
+      const looked = columns.find(
+        ({ column, holds }) => accountsAmong(column.heading.text, holds.texts) !== null,
+      );
+      // Beside a company or a fund an account says from where it is held or paid.
+      const isBeside = columns.some(
+        (one) => one !== looked && NAMES_INVESTMENT.has(one.use?.field ?? ''),
+      );
+      return looked === undefined || isBeside ? null : firstOf([looked], 1);
+    }
     case 'currencies':
       return mostly(names.holds.currencies, names.holds) ? firstOf([names], 1) : null;
     case 'crosses':
@@ -296,6 +308,8 @@ function weigh(subject: Subject, list: List): Found | null {
   if (unless !== undefined && columns.some(({ heading }) => unless.test(heading))) return null;
   if (namesNone === true && columns.some(({ use }) => NAMES_INVESTMENT.has(use?.field ?? '')))
     return null;
+  const isOfWhom = ({ use }: Looked): boolean => use?.field === 'company' || use?.field === 'fund';
+  if (subject.unlessNamed === true && columns.some(isOfWhom)) return null;
 
   const line = called === undefined ? undefined : lines.find(({ plain }) => called.test(plain));
   const cell = subject.cells === undefined ? null : cellsThatTell(list, subject.cells);
@@ -350,7 +364,11 @@ const quoted = (text: string): string =>
   `"${text.length > LONGEST_SAID ? `${text.slice(0, LONGEST_SAID).trimEnd()}...` : text}"`;
 
 /** By what a list is known, and what becomes of it. */
-function saidOf({ subject, by, line, cell }: Found): string {
+function saidOf({ subject, by, line, cell }: Found, columns: readonly Looked[]): string {
+  const { is, so, ifEachRowHas: whole } = subject;
+  const isWhole = (these: readonly ('dates' | 'currencies' | 'numbers')[]): boolean =>
+    these.every((what) => columns.some(({ holds }) => holds[what] > 0));
+  const why = whole !== undefined && isWhole(whole.these) ? whole.so : so;
   // What settles it was found first, and is said as it stands on the sheet, from left to right.
   const said = by.slice(0, HEADINGS_SAID).sort((a, b) => a.column.index - b.column.index);
   const headings = said.map(({ column }) => quoted(column.heading.text));
@@ -361,7 +379,7 @@ function saidOf({ subject, by, line, cell }: Found): string {
       : [`its ${headings.length === 1 ? 'heading' : 'headings'} ${listed(headings)}`]),
     ...(cell === null ? [] : [`${quoted(cell.text)} in ${namedAt(cell.column)}`]),
   ];
-  return `By ${listed(known)} this is ${subject.is}. ${subject.so}, so nothing on it is read. If its rows are a record all the same, say what they are.`;
+  return `By ${listed(known)} this is ${is}. ${why}, so nothing on it is read. If its rows are a record all the same, say what they are.`;
 }
 
 /** What a table is called: by the lines over it, by its tab, and by the file it is all of. */
@@ -414,5 +432,5 @@ export function otherList(
   }
   if (best === null) return null;
   const at = (best.by[0] ?? best.cell)?.column.cell ?? null;
-  return notRead(table, null, say(OTHER_LIST, 'note', saidOf(best), null, at));
+  return notRead(table, null, say(OTHER_LIST, 'note', saidOf(best, columns), null, at));
 }

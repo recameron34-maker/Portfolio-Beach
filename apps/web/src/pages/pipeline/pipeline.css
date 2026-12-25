@@ -16,6 +16,7 @@
    sideways inside the section when seven columns do not fit. The columns arrive left to right,
    once; the cards have no entrance of their own. */
 .pb-pipe-board {
+  position: relative;
   display: grid;
   grid-auto-flow: column;
   grid-template-columns: repeat(7, minmax(148px, 1fr));

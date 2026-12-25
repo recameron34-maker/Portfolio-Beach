@@ -144,6 +144,18 @@ describe('what a closed deal became, on its page', () => {
         method: 'valuation_method.cost',
       },
     });
+    // Nothing is said of a currency where the deal is in the one of the book.
+    expect(entry()?.values.currency ?? null).toBeNull();
+  });
+
+  it('names the currency of a deal that is in another one than the book', async () => {
+    const closing = closingSummaryFixture({ closeDate: '2026-11-30', currency: 'EUR' });
+    show(closed([position()], { closing }));
+    await press('Record the payment of INV-0101');
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Add cash flow' }));
+    await waitFor(() => expect(entry()).toBeDefined());
+    expect(entry()?.values).toMatchObject({ amount: '15000000', currency: 'EUR' });
   });
 
   it('says why both are asked for, and stops saying so once both are on record', async () => {

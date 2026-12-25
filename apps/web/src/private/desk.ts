@@ -25,8 +25,13 @@ export type Trouble =
   | { kind: 'signed-out'; away?: true }
   /** Someone else signed in from this browser. */
   | { kind: 'someone-else'; name: string; away?: true }
-  /** The store cannot be reached: changes wait, and saving is tried again by itself. */
-  | { kind: 'unreachable' }
+  /**
+   * What is sent does not arrive: changes wait, and saving is tried again by itself. `why` is one
+   * sentence, `tries` how many tries in a row came to nothing with changes waiting. `isSave`: the
+   * store answered a moment before and only the save did not get through, as behind a network
+   * that stops uploads.
+   */
+  | { kind: 'unreachable'; why: string; tries: number; isSave: boolean }
   /** The store will not take the save; its own sentence. */
   | { kind: 'refused'; message: string }
   /** The engine stopped and could not be started again. */
@@ -51,10 +56,14 @@ export interface DeskView {
   seat: Seat;
   organization: string;
   logo: FirmLogo | null;
+  /** The number of changes to the logos of sponsors and companies, by the store's word. */
+  logos: number;
   /** The saved version this page stands on; null before the first save. */
   book: SavedBook | null;
   unsaved: number;
   saving: boolean;
+  /** The save under way takes longer than most: worth a word, and no trouble yet. */
+  slow: boolean;
   trouble: Trouble | null;
   news: News | null;
   /** When the sign-in ends, by this computer's clock. */
@@ -79,6 +88,8 @@ export const LONGEST_WAIT_MS = 10_000;
 export const CHECK_MS = 45_000;
 /** The waits between tries while the store cannot be reached. */
 const TRIES_MS = [5_000, 10_000, 20_000, 40_000, 60_000] as const;
+/** After this long a save on its way says that it takes its time. */
+export const SLOW_MS = 20_000;
 /** How long a person needs to see that the figures on the page are other ones. */
 export const SEEN_MS = 1_000;
 /** The longest a book waits for the names of the team: it opens without them as well. */
@@ -134,6 +145,9 @@ class OtherSeatError extends Error {
     this.name = 'OtherSeatError';
   }
 }
+
+/** The store answers questions, and a save did not get through to it. */
+class SaveUnansweredError extends UnreachableError {}
 
 interface Save {
   base: number;
@@ -225,9 +239,11 @@ export class BookDesk {
           seat: state.seat,
           organization,
           logo: state.logo,
+          logos: state.logos,
           book: opened?.book ?? null,
           unsaved: 0,
           saving: false,
+          slow: false,
           trouble: null,
           news: null,
           until: Date.now() + state.remaining,
@@ -417,13 +433,16 @@ export class BookDesk {
     const state = await this.server.state();
     if (state.seat.id !== this.state.seat.id) throw new OtherSeatError(state.seat.name);
     const { trouble } = this.state;
+    // An answer to a question is no save: what waits is said until it is saved.
     const stays =
-      trouble?.kind === 'stopped' || (trouble?.kind === 'refused' && this.changes.length > 0);
+      trouble?.kind === 'stopped' ||
+      ((trouble?.kind === 'refused' || trouble?.kind === 'unreachable') && this.changes.length > 0);
     this.patch({
       until: Date.now() + state.remaining,
       trouble: stays ? trouble : null,
       // What this person did with it while the answer was on its way is newer than the answer.
       logo: this.logoChanges === logoChanges ? state.logo : this.state.logo,
+      logos: state.logos,
     });
     return state;
   }
@@ -441,6 +460,9 @@ export class BookDesk {
   }
   private async saveAll(): Promise<void> {
     if (this.changes.length === 0) return;
+    const late = setTimeout(() => {
+      this.patch({ slow: true });
+    }, SLOW_MS);
     try {
       while (this.changes.length > 0) {
         this.patch({ saving: true });
@@ -450,7 +472,8 @@ export class BookDesk {
       this.tries = 0;
       this.patch({ trouble: null });
     } finally {
-      this.patch({ saving: false });
+      clearTimeout(late);
+      this.patch({ saving: false, slow: false });
     }
   }
   /** The book as it is once every change before this moment is in it. */
@@ -471,8 +494,10 @@ export class BookDesk {
         ? { saved: this.state.book, newest: this.state.book }
         : await this.server.save(base, bytes, note);
     } catch (error) {
+      if (error instanceof UnreachableError)
+        throw new SaveUnansweredError(error.message, { cause: error });
       // A save that was refused did not arrive: the next one takes the book as it is by then.
-      if (!(error instanceof UnreachableError)) this.sent = null;
+      this.sent = null;
       throw error;
     }
     this.sent = null;
@@ -480,7 +505,9 @@ export class BookDesk {
       this.changes.splice(0, count);
       this.standing = bytes;
       this.waitingSince = this.changes.length === 0 ? null : Date.now();
-      this.patch({ book: answer.saved });
+      this.tries = 0;
+      const { trouble } = this.state;
+      this.patch({ book: answer.saved, trouble: trouble?.kind === 'stopped' ? trouble : null });
     }
     if ((answer.newest?.version ?? 0) !== this.version) await this.bringIn();
   }
@@ -494,13 +521,21 @@ export class BookDesk {
       this.patch({ trouble: { kind: 'refused', message: error.message } });
     else if (error instanceof UnreachableError) {
       const { trouble } = this.state;
-      // No answer says nothing about the sign-in: a covered page stays covered.
-      if (isLocked(trouble)) this.patch({ trouble: { ...trouble, away: true } });
-      else if (trouble?.kind !== 'stopped') this.patch({ trouble: { kind: 'unreachable' } });
       if (this.changes.length > 0) {
         this.wake(TRIES_MS[Math.min(this.tries, TRIES_MS.length - 1)] ?? 60_000);
         this.tries += 1;
       }
+      // No answer says nothing about the sign-in: a covered page stays covered.
+      if (isLocked(trouble)) this.patch({ trouble: { ...trouble, away: true } });
+      else if (trouble?.kind !== 'stopped')
+        this.patch({
+          trouble: {
+            kind: 'unreachable',
+            why: error.message,
+            tries: this.tries,
+            isSave: error instanceof SaveUnansweredError,
+          },
+        });
     } else {
       const message =
         error instanceof EngineStoppedError
@@ -522,7 +557,7 @@ export class BookDesk {
       const { trouble } = this.state;
       if (trouble?.kind === 'stopped') return;
       if (this.changes.length > 0) {
-        if (trouble === null) await this.saveAll();
+        if (trouble === null || trouble.kind === 'unreachable') await this.saveAll();
       } else if ((book?.version ?? 0) !== this.version) await this.bringIn();
     });
   }
@@ -638,6 +673,12 @@ export class BookDesk {
       this.team = team;
       if (team !== null) await this.alone(() => this.ask((engine) => engine.team(team)));
     });
+  }
+
+  /** Puts the firm's name right (the owner). */
+  async nameFirm(organization: string): Promise<void> {
+    await this.server.nameFirm(organization);
+    this.patch({ organization });
   }
 
   /** Gives the firm's logo, or takes it away (the owner). It is no part of the book. */

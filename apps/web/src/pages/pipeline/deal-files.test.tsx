@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen } from '@testing-library/react';
 import type { ReactElement } from 'react';
-import type { DealDossier, OpportunityDetail } from '@pb/contracts';
+import type { DealDossier, OpportunityDetail, OwnCommitment } from '@pb/contracts';
 import type { ActionLog } from '../../lib/workflow.js';
 import { TablesOf } from '../../components/DownloadTable.js';
+import { AmountsCurrency } from '../../lib/amounts.js';
 import { clearTaxonomyLabels, registerTaxonomyLabels } from '../../lib/format.js';
 import { mockApi, ok } from '../../test/api-mock.js';
 import type { MockRoutes } from '../../test/api-mock.js';
@@ -37,6 +38,7 @@ import {
 } from '../../test/fixtures-pipeline.js';
 import { rolePrincipal, vehicleListFixture } from '../../test/fixtures-valuations.js';
 import { fundCommitmentFixture } from '../../test/fixtures-vehicles-sponsors.js';
+import { euroRow } from '../../test/fixtures-currency.js';
 import { ID, investmentFixture, pooledFixture } from '../../test/fixtures.js';
 import { renderWithQuery } from '../../test/render.js';
 import { OffersTab } from '../analytics/OffersTab.js';
@@ -65,6 +67,12 @@ vi.mock('@tanstack/react-router', async () =>
  */
 
 const log: ActionLog = { latest: null, entries: [], record: vi.fn(), list: vi.fn() };
+/** A commitment of ours as the deals tell it: in the currency it was made in. */
+const ownCommitment = (over: Partial<OwnCommitment> = {}): OwnCommitment => ({
+  ...fundCommitmentFixture(),
+  currency: 'USD',
+  ...over,
+});
 const EXPORTS: MockRoutes = { '/api/v1/exports': exportRoute };
 
 beforeEach(() => {
@@ -146,7 +154,7 @@ describe('the tables beside a deal, taken away', () => {
             decidedBy: 'Harper Lindqvist',
             wantedToSee: 'A second exit',
             lastDecision: null,
-            commitments: [fundCommitmentFixture({ amount: '25000000.55', tvpi: '1.42' })],
+            commitments: [ownCommitment({ amount: '25000000.55', tvpi: '1.42' })],
           },
           {
             id: PIPE_ID.sponsorFund,
@@ -183,6 +191,60 @@ describe('the tables beside a deal, taken away', () => {
       'Beach Primary Program: committed USD 25000000.55, paid in USD 22775000, TVPI 1.42',
       '',
     ]);
+  });
+
+  it('says beside a deal in euros which currency each amount from before is in', async () => {
+    const earlier = {
+      id: DOSSIER_ID.fund,
+      name: 'Example Growth Partners III',
+      vintage: 2021,
+      strategy: null,
+      size: '900000000.00',
+      currency: 'GBP',
+      isPrevious: true,
+      nextRaiseOn: null,
+      investedShare: null,
+      investedAsOf: null,
+      decidedBy: null,
+      wantedToSee: null,
+      lastDecision: null,
+      commitments: [
+        ownCommitment({ amount: '25000000.00', called: '10000000.00', currency: 'EUR' }),
+        ownCommitment({ id: ID.inv3, vehicleName: 'Beach Secondary Program', tvpi: null }),
+      ],
+    };
+    const dossier = dossierFixture({
+      memory: {
+        deals: [],
+        positions: [euroRow(), investmentFixture({ id: ID.inv2, nav: '20000000' })],
+        metrics: pooledFixture({ count: 2 }),
+      },
+      earlierFunds: { previousBy: 'stated', funds: [earlier] },
+    });
+    const inEuros = detail({ currency: 'EUR' });
+    show(
+      <AmountsCurrency value="EUR">
+        <MemoryCard detail={inEuros} dossier={dossier} />
+        <EarlierFundsCard detail={inEuros} dossier={dossier} />
+      </AmountsCurrency>,
+    );
+    // Everything we hold with the manager stands in the currency of the book, and says what is not
+    // kept in it; a commitment stands in the one it was made in.
+    const held = screen.getByRole('table', { name: 'Our positions with the sponsor' });
+    expect(held).toHaveTextContent('Kept in EUR');
+    expect(held).toHaveTextContent('$20.0M');
+    expect(held).not.toHaveTextContent('EUR 20.0M');
+    const funds = screen.getByRole('table', { name: 'Earlier funds' });
+    expect(funds).toHaveTextContent('GBP 900.0M');
+    expect(funds).toHaveTextContent('committed EUR 25.0M, paid in EUR 10.0M');
+    expect(await everyFile()).toEqual({
+      titles: ['Our positions with the sponsor', 'Earlier funds'],
+      wrong: [],
+    });
+    const { file } = await downloadOf('Earlier funds');
+    expect(file.rows[0]?.[file.headings.indexOf('Our commitments')]?.text).toMatch(
+      /committed EUR 25000000\.00, paid in EUR 10000000\.00, .*Beach Secondary Program: committed USD /,
+    );
   });
 
   it('gives what was said of a conflict, and says why the names compared have no file', async () => {
@@ -397,6 +459,24 @@ describe('the lists over every deal, taken away', () => {
     expect(said('Currency', [usd, eur])).toBe('USD; EUR');
     expect(said('We asked for', [usd])).toBe('20000000.00');
     expect(said('We asked for', [])).toBeNull();
+  });
+
+  it('gives what we committed to a fund in two currencies each beside its own, on the page and away from it', async () => {
+    const [known] = comingBackFixture().items;
+    const ourCommitments = [
+      { currency: 'EUR', amount: '5000000.00' },
+      { currency: 'USD', amount: '20000000.00' },
+    ];
+    show(<ComingBackPage />, {
+      [DEAL_PATHS.comingBack]: ok(comingBackFixture({ items: [{ ...known!, ourCommitments }] })),
+    });
+    const row = await screen.findByTestId(`coming-back-${DOSSIER_ID.fund}`);
+    expect(row).toHaveTextContent('EUR 5.0M$20.0M');
+    expect(await everyFile()).toEqual({ titles: ['Funds coming back'], wrong: [] });
+    const { file } = await downloadOf('Funds coming back');
+    const said = (heading: string) => file.rows[0]?.[file.headings.indexOf(heading)]?.text;
+    expect(said('Our commitment')).toBe('EUR 5000000.00; USD 20000000.00');
+    expect(said('Currency')).toBe('EUR; USD');
   });
 
   it('gives the funds whose managers come back, on their page and on the one of the sponsor', async () => {

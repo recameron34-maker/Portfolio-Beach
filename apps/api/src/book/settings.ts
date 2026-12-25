@@ -20,7 +20,7 @@ export type UnusualTerms = Readonly<
 
 /** What config/definitions.json says about the book (decision 0041, rule 9). */
 export interface BookSettings {
-  /** The one currency the book holds until a later slice: a row in another is a problem that says so. */
+  /** What a row is in where nothing says otherwise, and what a total over vehicles is in (docs/08 section 19). */
   currency: string;
   maxRows: number;
   /** How far a date may sit from a quarter end and still report for that quarter: the tolerance the pages use. */
@@ -31,6 +31,8 @@ export interface BookSettings {
   tie: TieTolerances;
   sanity: SanityLimits;
   unusualTerms: UnusualTerms;
+  /** From how many times the nearest rate of its currency, up or down, an exchange rate is asked about. */
+  askAboveTimes: string;
   /** The revenue the plan of a base case may hold. */
   revenueBounds: UnderwritingRevenueBounds;
   /** How many points of a gross IRR make no difference: the tolerance a position is compared with its base case by. */
@@ -41,6 +43,7 @@ export interface BookSettings {
 
 export interface BookDefinitions extends UnderwritingDefinitions {
   book?: unknown;
+  fx?: { askAboveTimes?: unknown };
   capitalActivity?: unknown;
   priorYearPeriodEndToleranceDays?: unknown;
   unitSanityBoundsUsd?: { revenueMin?: unknown; revenueMax?: unknown };
@@ -68,6 +71,7 @@ export function bookSettingsOf(definitions: BookDefinitions): BookSettings {
     tie: suggestionSettingsOf(definitions),
     sanity: intakeSettingsOf(definitions).rules,
     unusualTerms: unusualTermsOf(book.askAboutTermsAbove),
+    askAboveTimes: configDecimal(definitions.fx?.askAboveTimes, 'fx.askAboveTimes').toFixed(),
     revenueBounds: revenueBoundsOf(definitions),
     irrTolerance: tolerancesOf(definitions).irrTolerance.toFixed(),
     settlement: settlementRuleOf(definitions),

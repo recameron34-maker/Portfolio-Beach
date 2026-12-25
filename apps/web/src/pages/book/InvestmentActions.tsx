@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react';
 import type { InvestmentDetail } from '@pb/contracts';
+import { BOOK_CURRENCY } from '../../lib/currency-words.js';
 import { isFundPosition } from '../../lib/labels.js';
-import { ofInvestment } from './of-investment.js';
+import { inCurrency, ofInvestment } from './of-investment.js';
 import { EditRecordButton, RecordButton } from './RecordButton.js';
 
 /**
@@ -30,6 +31,7 @@ export function InvestmentActions({
           key={kind}
           kind={kind}
           fixed={ofInvestment(kind, d.investmentNumber)}
+          begin={inCurrency(d.currency ?? BOOK_CURRENCY)}
           about={about}
           onSaid={onSaid}
         />

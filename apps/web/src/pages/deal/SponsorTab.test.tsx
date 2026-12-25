@@ -1,9 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, within } from '@testing-library/react';
-import type { SponsorContactList, SponsorInteractionPage } from '@pb/contracts';
-import { ID, openPooledFixture } from '../../test/fixtures.js';
+import type { SponsorContactList, SponsorDetail, SponsorInteractionPage } from '@pb/contracts';
+import { ID, openPooledFixture, reasonsIn } from '../../test/fixtures.js';
 import { failing, mockApi, ok } from '../../test/api-mock.js';
-import { downloadOf, exportRoute } from '../../test/downloads.js';
+import { downloadOf, exportRoute, shownTable } from '../../test/downloads.js';
+import { commitmentListFixture } from '../../test/fixtures-capital.js';
+import { NO_RATE } from '../../test/fixtures-currency.js';
 import {
   DEAL_ID,
   DEAL_PATHS,
@@ -12,6 +14,7 @@ import {
 } from '../../test/fixtures-deal.js';
 import { pageOfNotes, theirNote } from '../../test/notes-api.js';
 import { renderWithQuery } from '../../test/render.js';
+import { differences } from '../../test/same-table.js';
 import { TablesOf } from '../../components/DownloadTable.js';
 import { RELATIONSHIPS_LATER } from '../sponsors/Relationships.js';
 import { SponsorTab } from './SponsorTab.js';
@@ -155,6 +158,34 @@ describe('sponsor and contacts tab', () => {
       ['EUR', '500000000.00'],
       ['USD', '3916747832.95'],
     ]);
+    // What we committed to it is ours, and in dollars whatever the fund is in.
+    expect(file.headings).toContain('Our commitment, in USD');
+    expect(differences(shownTable('Sponsor funds'), file)).toEqual([]);
+  });
+
+  it('says which exchange rate our commitment to a fund waits for', async () => {
+    const sponsor = sponsorDetailFixture();
+    const [fund, ...others] = sponsor.funds;
+    const waiting: SponsorDetail['commitments'][number] = {
+      ...commitmentListFixture().items[0]!,
+      sponsorFundId: fund!.id,
+      amount: null,
+      converted: { from: 'EUR', open: ['committed'], ratesMissing: NO_RATE },
+    };
+    mockApi({
+      [DEAL_PATHS.detail]: ok(dealDetailFixture()),
+      [DEAL_PATHS.sponsor]: ok({
+        ...sponsor,
+        funds: [{ ...fund!, ourCommitment: null }, ...others],
+        commitments: [waiting],
+      }),
+    });
+    renderWithQuery(<SponsorTab />);
+    const funds = await screen.findByRole('table', { name: 'Sponsor funds' });
+    expect(reasonsIn(funds, fund!.name)).toEqual({
+      'Our commitment':
+        'Not calculable: the one commitment has no exchange rate for EUR on Jun 30, 2022',
+    });
   });
 
   it('says beside the NAV how much of it is still owed on sales', async () => {

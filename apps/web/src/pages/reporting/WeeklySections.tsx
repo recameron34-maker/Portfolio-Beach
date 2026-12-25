@@ -21,11 +21,17 @@ import {
   MISSING,
   plural,
 } from '../../lib/format.js';
+import { keptIn, unconverted } from '../../lib/currency-words.js';
 import { irrFlagHint } from '../../lib/labels.js';
 import { humanizeState } from '../../lib/states.js';
-import { irrValue, tableFile } from '../../lib/table-file.js';
+import { inOneCurrency, irrValue, tableFile } from '../../lib/table-file.js';
 import type { FileColumn } from '../../lib/table-file.js';
-import { notCalculable, PAYMENTS_MISSING, RECEIVED_NOT_ON_RECORD } from '../../lib/value-words.js';
+import {
+  noIrrReason,
+  notCalculable,
+  PAYMENTS_MISSING,
+  RECEIVED_NOT_ON_RECORD,
+} from '../../lib/value-words.js';
 import { allLines, openMultiple, openSum } from './weekly-open.js';
 
 /*
@@ -143,28 +149,32 @@ const MOVES: readonly FileColumn<Move>[] = [
 /** A row of the schedule's file: a position, or the total. What a vehicle comes to is the file by vehicle. */
 interface ScheduleRow extends Pick<Line, 'invested' | 'distributions' | 'nav' | 'grossMoic'> {
   what: string;
-  vehicle: string | null;
+  /** Null in the total. */
+  of: (Line & { vehicle: string }) | null;
   grossIrr: string | null;
 }
-const SCHEDULE: readonly FileColumn<ScheduleRow>[] = [
-  ['Position', 'text', (r) => r.what],
-  ['Vehicle', 'text', (r) => r.vehicle],
-  ['Invested', 'money', (r) => r.invested],
-  ['Distributions', 'money', (r) => r.distributions],
-  ['NAV', 'money', (r) => r.nav],
-  ['Gross MOIC', 'multiple', (r) => r.grossMoic],
-  ['Gross IRR', 'percent', (r) => r.grossIrr],
-];
+const SCHEDULE = inOneCurrency<ScheduleRow>(
+  [
+    ['Position', 'text', (r) => r.what],
+    ['Vehicle', 'text', (r) => r.of?.vehicle],
+    ['Invested', 'money', (r) => r.invested],
+    ['Distributions', 'money', (r) => r.distributions],
+    ['NAV', 'money', (r) => r.nav],
+    ['Gross MOIC', 'multiple', (r) => r.grossMoic],
+    ['Gross IRR', 'percent', (r) => r.grossIrr],
+  ],
+  (r) => r.of,
+);
 const scheduleRows = (report: ShownReport): ScheduleRow[] => [
   ...(report.schedule ?? []).flatMap((v) =>
     v.lines.map((line) => ({
       ...line,
       what: `${line.investmentNumber} ${line.companyName}`,
-      vehicle: v.vehicleName,
+      of: { ...line, vehicle: v.vehicleName },
       grossIrr: irrValue(line),
     })),
   ),
-  { ...report.summary, what: 'Total', vehicle: null, grossIrr: irrValue(report.summary) },
+  { ...report.summary, what: 'Total', of: null, grossIrr: irrValue(report.summary) },
 ];
 
 function StageTable({ pipeline, asOf }: { pipeline: Pipeline; asOf: string }): ReactNode {
@@ -341,14 +351,18 @@ function noPayments(line: Line): string {
  * the NAV empty, and any of them leaves the MOIC uncalculable.
  */
 function LineCells({ line }: { line: Line }): ReactNode {
-  const paid = noPayments(line);
+  // A figure that is known in the currency the position is kept in waits for an exchange rate.
+  const waits = unconverted(line.converted, 'paid_in');
+  const paid = waits ?? noPayments(line);
+  const received = unconverted(line.converted, 'received') ?? RECEIVED_NOT_ON_RECORD;
+  const value = unconverted(line.converted, 'value') ?? NO_VALUATION;
   const input =
     line.invested === null
       ? paid
       : line.distributions === null
-        ? RECEIVED_NOT_ON_RECORD
+        ? received
         : line.nav === null
-          ? NO_VALUATION
+          ? value
           : undefined;
   return (
     <>
@@ -360,21 +374,18 @@ function LineCells({ line }: { line: Line }): ReactNode {
         text={formatMoneyM(line.distributions)}
         why={
           line.invested !== null
-            ? RECEIVED_NOT_ON_RECORD
-            : paid === PAYMENTS_MISSING
+            ? received
+            : paid === PAYMENTS_MISSING || waits !== undefined
               ? paid
               : notCalculable(paid)
         }
       />
-      <ReasonCell
-        text={formatMoneyM(line.nav)}
-        why={line.nav === null ? NO_VALUATION : undefined}
-      />
+      <ReasonCell text={formatMoneyM(line.nav)} why={line.nav === null ? value : undefined} />
       <ReasonCell
         text={formatMoic(line.grossMoic)}
         why={input === undefined ? undefined : notCalculable(input)}
       />
-      <ReasonCell text={irrDisplay(line)} why={irrFlagHint(line.irrFlag)} />
+      <ReasonCell text={irrDisplay(line)} why={noIrrReason(line)} />
     </>
   );
 }
@@ -431,6 +442,9 @@ function VehicleRows({
             <Link to="/portfolio/$id" params={{ id: line.investmentId }}>
               {line.investmentNumber} {line.companyName}
             </Link>
+            {line.converted === undefined ? null : (
+              <span className="pb-cell-sub">{keptIn(line.converted)}</span>
+            )}
           </th>
           <LineCells line={line} />
         </tr>

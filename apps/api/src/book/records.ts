@@ -1,4 +1,4 @@
-import { and, eq, inArray, or, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import type { AnyColumn, SQL } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
 import { UTC } from '@pb/calc';
@@ -15,6 +15,7 @@ import { BOOK_KIND_ORDER, BOOK_KIND_SPECS } from '@pb/validation';
 import type { BookLists } from '@pb/validation';
 import { decodeCursor, encodeCursor } from '../common/cursor.js';
 import { namesHold } from '../common/text-search.js';
+import { CLIENT_RECORDS } from './records-clients.js';
 import { FIGURE_RECORDS } from './records-figures.js';
 import { PARTY_RECORDS } from './records-parties.js';
 import { PLAN_RECORDS } from './records-plans.js';
@@ -34,6 +35,8 @@ import { titleOf } from './titles.js';
 
 export interface RecordPage {
   q?: string | undefined;
+  /** Those of one client, by its id. */
+  client?: string | undefined;
   cursor?: string | undefined;
   limit: number;
 }
@@ -57,6 +60,8 @@ export interface RecordRow {
   standing?: string;
   /** The document its own table names, for one that was read outside the book. */
   document?: { id: Text; page: number | null };
+  /** What else it goes by, where its form does not say so (contracts, bookRecord). */
+  otherNames?: readonly string[];
 }
 
 /** The part of a kind's query that is the same for every kind. */
@@ -68,12 +73,19 @@ export interface Asked {
   /** The time zone the days of the portal are counted in. */
   zone: string;
 }
-export type Ask = (list: { sort: SQL; id: PgColumn; names: readonly (AnyColumn | SQL)[] }) => Asked;
+export type Ask = (list: {
+  sort: SQL;
+  id: PgColumn;
+  names: readonly (AnyColumn | SQL)[];
+  /** The client a record is of, where the kind has one. */
+  client?: PgColumn;
+}) => Asked;
 export type RecordsOf = (tx: Tx, ask: Ask) => Promise<RecordRow[]>;
 
 const RECORDS: ReadonlyMap<string, RecordsOf> = new Map(
   Object.entries({
     ...PARTY_RECORDS,
+    ...CLIENT_RECORDS,
     ...POSITION_RECORDS,
     ...FIGURE_RECORDS,
     ...PLAN_RECORDS,
@@ -95,6 +107,8 @@ const asked =
     const { q = '' } = page;
     const conditions: SQL[] = q.trim() === '' ? [] : [namesHold(list.names, q)];
     if (ids !== undefined) conditions.push(inArray(list.id, [...ids]));
+    if (page.client !== undefined)
+      conditions.push(list.client === undefined ? sql`false` : eq(list.client, page.client));
     if (page.cursor !== undefined) {
       const [sort = '', after = ''] = decodeCursor(page.cursor, CURSOR);
       conditions.push(sql`(${list.sort}, ${list.id}) > (${sort}, ${after}::uuid)`);
@@ -206,7 +220,7 @@ async function toRecords(
 ): Promise<BookRecord[]> {
   const { words, documents } = await originsOf(tx, found);
   const rows = await withNotes(tx, kind, found);
-  return rows.map(({ id, updatedAt, values: given, standing }) => {
+  return rows.map(({ id, updatedAt, values: given, standing, otherNames = [] }) => {
     const values = everyField(kind, given);
     const source = words.get(id) ?? null;
     const document = documents.get(id);
@@ -216,6 +230,7 @@ async function toRecords(
       values,
       source: standing === undefined ? source : `${source ?? 'No source is named'} (${standing})`,
       ...(document === undefined ? {} : { document }),
+      ...(otherNames.length === 0 ? {} : { otherNames: [...otherNames] }),
       updatedAt: updatedAt.toISOString(),
     };
   });
@@ -292,6 +307,7 @@ async function originsOf(tx: Tx, records: readonly RecordRow[]): Promise<Origins
         and(
           inArray(r.targetId, byTarget),
           eq(r.status, 'promoted'),
+          isNull(r.takenOutBy),
           inArray(f.source, ['book', 'entry']),
         ),
       )

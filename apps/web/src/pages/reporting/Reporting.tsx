@@ -26,6 +26,7 @@ import {
   formatDate,
   formatMoic,
   formatMoneyM,
+  formatMoneyMIn,
   formatPct,
   irrDisplay,
   labelOf,
@@ -36,10 +37,11 @@ import { TablesOf } from '../../components/DownloadTable.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import { ActionStatus } from '../../components/WorkflowActions.js';
 import { useActionLog } from '../../lib/workflow.js';
+import { anyConverted, inBookCurrency, keptIn } from '../../lib/currency-words.js';
 import { irrFlagHint } from '../../lib/labels.js';
 import { isSettled, noticeState } from '../../lib/notices.js';
 import { dueLabel } from '../../lib/states.js';
-import { tableFile } from '../../lib/table-file.js';
+import { eachInItsOwn, inOneCurrency, tableFile } from '../../lib/table-file.js';
 import type { FileColumn } from '../../lib/table-file.js';
 import { AddFilesLine } from '../book/AddFilesLine.js';
 import { POSITIONS } from '../book/nothing-on-record.js';
@@ -109,14 +111,17 @@ const MOVERS: readonly FileColumn<ShownReport['movers'][number]>[] = [
   ['Change', 'percent', (m) => m.changePct],
   ['Direction', 'text', (m) => changeBadge(m.changePct)?.word],
 ];
-const CAPITAL: readonly FileColumn<ShownReport['capitalActivity'][number]>[] = [
-  ['Type', 'text', (n) => labelOf(n.noticeType)],
-  ['Company or fund', 'text', (n) => n.companyName ?? n.sponsorFundName],
-  ['Vehicle', 'text', (n) => n.vehicleName],
-  ['Due', 'day', (n) => n.dueDate],
-  ['Amount', 'money', (n) => n.amount],
-  ['State', 'text', (n) => noticeState(n.state).word],
-];
+const CAPITAL = eachInItsOwn<ShownReport['capitalActivity'][number]>(
+  [
+    ['Type', 'text', (n) => labelOf(n.noticeType)],
+    ['Company or fund', 'text', (n) => n.companyName ?? n.sponsorFundName],
+    ['Vehicle', 'text', (n) => n.vehicleName],
+    ['Due', 'day', (n) => n.dueDate],
+    ['Amount', 'money', (n) => n.amount],
+    ['State', 'text', (n) => noticeState(n.state).word],
+  ],
+  (n) => n.currency,
+);
 
 function ByVehicle({ report }: { report: ShownReport }): ReactNode {
   const s = report.summary;
@@ -202,7 +207,24 @@ function Direction({ word }: { word: string }): ReactNode {
   );
 }
 
+/** "In US dollars" beside the dates of a report that holds a position kept in another currency. */
+function CurrencyItem({ report }: { report: ShownReport }): ReactNode {
+  return inBookCurrency(anyConverted(allLines(report.schedule))).map((words) => (
+    <span key={words}>{words}</span>
+  ));
+}
+
 function Movers({ report }: { report: ShownReport }): ReactNode {
+  // A position held is a line of the schedule, which says so where it is kept in another currency.
+  // What the line waits for is not for a mover to say: both of its values are known.
+  const kept = new Map(
+    allLines(report.schedule).flatMap(({ investmentId, converted }) =>
+      converted === undefined ? [] : [[investmentId, { from: converted.from }] as const],
+    ),
+  );
+  const columns = inOneCurrency(MOVERS, ({ investmentId }) => ({
+    converted: kept.get(investmentId),
+  }));
   return (
     <Card>
       <SectionHeader aside="Locked fair value against the prior quarter end, cash paid in or received included">
@@ -217,7 +239,7 @@ function Movers({ report }: { report: ShownReport }): ReactNode {
       ) : (
         <TableWrap
           label="Movers"
-          file={tableFile('weekly.movers', MOVERS, report.movers, { asOf: report.asOf })}
+          file={tableFile('weekly.movers', columns, report.movers, { asOf: report.asOf })}
         >
           <table className="pb-table" aria-label="Movers">
             <thead>
@@ -237,6 +259,9 @@ function Movers({ report }: { report: ShownReport }): ReactNode {
                   <tr key={m.investmentId}>
                     <td className="pb-col-text">
                       <span className="pb-key">{m.investmentNumber}</span> {m.companyName}
+                      {kept.has(m.investmentId) ? (
+                        <span className="pb-cell-sub">{keptIn(kept.get(m.investmentId))}</span>
+                      ) : null}
                     </td>
                     <td className="pb-nowrap">{formatDate(m.periodEnd)}</td>
                     <NumCell>{formatMoneyM(m.priorFairValue)}</NumCell>
@@ -349,7 +374,7 @@ function CapitalActivity({ report }: { report: ShownReport }): ReactNode {
                       </span>
                     ) : null}
                   </td>
-                  <NumCell>{formatMoneyM(n.amount)}</NumCell>
+                  <NumCell>{formatMoneyMIn(n.amount, n.currency)}</NumCell>
                   <td>
                     <Badge tone={noticeState(n.state).tone}>{noticeState(n.state).word}</Badge>
                   </td>
@@ -493,6 +518,7 @@ export function WeeklyReportPage(): ReactNode {
           <span className="pb-meta-list">
             <PeriodItems periodEnd={r.periodEnd} asOf={r.asOf} />
             <span>Prepared for {r.preparedFor}</span>
+            <CurrencyItem report={r} />
           </span>
         }
         actions={<PrintAction />}
@@ -616,6 +642,7 @@ export function WeeklyIssuePage(): ReactNode {
             <PeriodItems periodEnd={issue.periodEnd} asOf={issue.asOf} />
             <span>Issue time {issueTime(issue)}</span>
             <span>Issued by {issue.issuedBy}</span>
+            <CurrencyItem report={issue.report} />
           </span>
         }
         actions={<PrintAction />}

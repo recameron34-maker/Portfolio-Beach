@@ -40,6 +40,8 @@ export interface CasePosition {
   id: string;
   investmentNumber: string;
   dealType: string;
+  /** What the figures of its first case are in, unless the case says otherwise. */
+  currency: string;
 }
 
 /** `unitSanityBoundsUsd` of config/definitions.json: the revenue a plan may hold, never a default in code. */
@@ -60,16 +62,16 @@ export const precondition = (detail: string): ProblemError =>
 export const transition = (detail: string): ProblemError =>
   new ProblemError(409, 'workflow-transition', detail);
 
-/** The body on its own: what its form asks for, and US dollars only, which is refused and never converted. */
+/** The body on its own: what its form asks for, in the currency its figures are kept in. */
 function requireBody(
   form: CaseForm,
   body: UnderwritingCaseBody,
   bounds: UnderwritingRevenueBounds,
+  currency: string,
 ): void {
-  const issues = underwritingBodyIssues(form, body, bounds);
+  const inFull = { ...body, currency: body.currency ?? currency };
+  const issues = underwritingBodyIssues(form, inFull, bounds);
   if (issues.length > 0) throw new ProblemError(400, 'validation', 'Invalid body', issues);
-  if (body.currency !== undefined && body.currency !== 'USD')
-    throw precondition(UNDERWRITING_REFUSALS.currency);
 }
 
 const versionsOf = async (tx: Tx, investmentId: string): Promise<UnderwritingVersionRef[]> =>
@@ -82,13 +84,13 @@ const versionsOf = async (tx: Tx, investmentId: string): Promise<UnderwritingVer
  */
 export async function checkNewDraft(
   tx: Tx,
-  position: Pick<CasePosition, 'id' | 'dealType'>,
+  position: Pick<CasePosition, 'id' | 'dealType' | 'currency'>,
   body: UnderwritingCaseBody,
   bounds: UnderwritingRevenueBounds,
 ): Promise<{ form: CaseForm; version: number }> {
   const form = underwritingFormOf(position.dealType);
   if (form === null) throw precondition(UNDERWRITING_REFUSALS.noBaseCase);
-  requireBody(form, body, bounds);
+  requireBody(form, body, bounds, position.currency);
   const others = await versionsOf(tx, position.id);
   if (others.some((v) => v.state === 'Draft')) throw transition(UNDERWRITING_REFUSALS.draftExists);
   const version = others.reduce((highest, v) => Math.max(highest, v.version), 0) + 1;
@@ -113,6 +115,7 @@ export async function insertDraft(
         version,
         form,
         ...columnsOf(form, body),
+        currency: body.currency ?? position.currency,
         revisionReason: version === 1 ? null : (body.revisionReason ?? null),
         enteredBy: userId,
         enteredAt: at,
@@ -149,7 +152,7 @@ export async function checkEdit(
 ): Promise<CaseForm> {
   if (locked.state !== 'Draft') throw transition(UNDERWRITING_REFUSALS.notDraft(locked.state));
   const form = locked.form === 'credit' ? 'credit' : 'equity';
-  requireBody(form, body, bounds);
+  requireBody(form, body, bounds, locked.currency);
   if (locked.version > 1 && body.revisionReason === undefined)
     throw precondition(UNDERWRITING_REFUSALS.reasonRequired);
   const others = (await versionsOf(tx, locked.investmentId)).filter(
@@ -173,6 +176,7 @@ export async function rewriteDraft(
 ): Promise<CaseRecord> {
   const written = await claimCase(tx, locked, {
     ...columnsOf(form, body),
+    currency: body.currency ?? locked.currency,
     revisionReason: locked.version === 1 ? null : (body.revisionReason ?? null),
     enteredBy: userId,
     enteredAt: at,
@@ -186,7 +190,7 @@ export async function rewriteDraft(
       investmentId: locked.investmentId,
       version: locked.version,
       state: { before: locked.state, after: written.state },
-      terms: { before: termsOf(locked), after: termsOf(written) },
+      terms: { before: termsOf(locked, written), after: termsOf(written, locked) },
       points: { before: points.before.length, after: points.after.length },
       plan: { before: planOf(points.before), after: planOf(points.after) },
     },
@@ -217,10 +221,14 @@ export async function claimCase(
   return written;
 }
 
-/** The terms of a case as the audit trail keeps them, read back from the row written (rule 6). */
-const termsOf = (record: CaseRecord): Record<string, unknown> => ({
+/**
+ * The terms of a case as the audit trail keeps them, read back from the row written (rule 6). US
+ * dollars go without saying, unless the version beside it is in another currency.
+ */
+const termsOf = (record: CaseRecord, beside: CaseRecord = record): Record<string, unknown> => ({
   caseDate: record.caseDate,
   plannedExitDate: record.plannedExitDate,
+  ...(record.currency === 'USD' && beside.currency === 'USD' ? {} : { currency: record.currency }),
   exitMultiple: record.exitMultiple,
   grossMoic: record.grossMoic,
   grossIrr: record.grossIrr,

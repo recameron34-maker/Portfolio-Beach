@@ -1,4 +1,5 @@
 import type { BookKind } from '@pb/contracts';
+import { withoutAfter } from './after-a-day.js';
 import { headingKey, keyOf, wordsOf } from './heading-key.js';
 import { byNumber, byParts, isSlip, loosely } from './heading-parts.js';
 import type { Look } from './heading-parts.js';
@@ -16,14 +17,21 @@ import {
   LEFT_OUT,
   LEFT_OUT_EVERYWHERE,
   OF_ONE_PERIOD,
+  PART_OF_A_YEAR,
+  PIVOT_FIGURES,
+  PIVOT_ROWS,
   RUNNING,
   SHARED,
   SHEET_NAMES,
   WORKED_OUT,
 } from './heading-words.js';
 import type { NamedParty } from './heading-words.js';
-import { BOOK_KIND_ORDER, BOOK_KIND_SPECS, bookField } from './kinds.js';
+import { READ_KINDS, bookField, readFieldsOf } from './kinds.js';
 import type { BookField, BookFieldType } from './kinds.js';
+import { rateHeading } from './rate-words.js';
+import { withoutFirstDay } from './opening-day.js';
+import { apartFromTime } from './part-of-a-year.js';
+import { signsOfHeading } from './sign-words.js';
 import { lastTime } from './values.js';
 
 /*
@@ -36,6 +44,7 @@ export { firstWord, headingKey } from './heading-key.js';
 export {
   datesAmong,
   dayIn,
+  nameIn,
   namesTwo,
   oneDay,
   onlyDay,
@@ -91,7 +100,7 @@ function dictionaryOf(kind: BookKind): Dictionary {
       else if (!here.some(({ field }) => field === match.field)) here.push(match);
     }
   };
-  const { fields } = BOOK_KIND_SPECS[kind];
+  const fields = readFieldsOf(kind);
   // The label a form and the blank workbook use comes first, before any word of the lists.
   for (const { key, label } of fields) add(label, { field: key, strength: 'strong' }, strong);
   for (const { key } of fields) {
@@ -207,7 +216,8 @@ export function fieldsOfHeading(kind: BookKind, heading: Heading): readonly Head
   }
   let found = known.get(kind);
   if (found === undefined) {
-    found = asSaid(kind, byLastWord(matchesOf(kind, heading), heading), heading);
+    const said = asSaid(kind, byLastWord(matchesOf(kind, heading), heading), heading);
+    found = withoutAfter(heading.text, said);
     known.set(kind, found);
   }
   return found;
@@ -226,7 +236,7 @@ function lookIn(kind: BookKind): Look {
 
 /** What a heading of more words than the lists have means in a kind; empty when nothing does. */
 function piecedTogether(kind: BookKind, heading: Heading): readonly HeadingMatch[] {
-  const { fields } = BOOK_KIND_SPECS[kind];
+  const fields = readFieldsOf(kind);
   const [look, keys] = [lookIn(kind), fields.map(({ key }) => key)];
   const found = byParts(heading, look, keys);
   if (found.length > 0) return found;
@@ -273,11 +283,28 @@ function sinceStart(
 /** Figures given as an estimate until they are final. An estimate of any other is a forecast. */
 const ESTIMATED = new Set(['value', 'unfunded', 'targetCommitment']);
 
+/** Over rates, what the words say only in the order they are written in; null when they say it anyway. */
+function matchesOfRates({ text }: Heading): readonly HeadingMatch[] | null {
+  const said = rateHeading(text);
+  if (said === null) return null;
+  return said.is === 'left out'
+    ? [leftOut(said.reason)]
+    : [{ field: 'dollars', strength: said.isSure ? 'strong' : 'weak' }];
+}
+
 function matchesOf(kind: BookKind, heading: Heading): readonly HeadingMatch[] {
+  const rates = kind === 'exchange_rate' ? matchesOfRates(heading) : null;
+  if (rates !== null) return rates;
   if (COUNTS_THEM.test(heading.text)) return [leftOut(HOW_MANY)];
+  if (kind === 'cash_flow' && signsOfHeading(heading.text) !== null)
+    return [{ field: 'amount', strength: 'strong' }];
+  const opening = kind === 'statement' ? withoutFirstDay(heading.text) : null;
+  if (opening !== null) return matchesOf(kind, readHeading(opening));
   const words = dictionaryOf(kind);
   const whole = heading.key === '' ? undefined : words.get(heading.key);
   if (whole !== undefined) return whole;
+  const timed = overTime(kind, heading);
+  if (timed !== null) return timed;
   const cores = coresOf(heading);
   const known = cores.map(lookIn(kind)).filter((matches) => matches !== undefined);
   // A heading some other kind knows is no slip of the pen: "Fair value" is not "Firm value".
@@ -314,6 +341,20 @@ function matchesOf(kind: BookKind, heading: Heading): readonly HeadingMatch[] {
   }
   return found;
 }
+/** More letters than a heading over a column has. */
+const LONGEST_HEADING = 250;
+/** The results of a company, which are kept for twelve months, where the heading says how long they run. */
+const RESULTS: ReadonlySet<string> = new Set(['revenueLtm', 'ebitdaLtm']);
+function overTime(kind: BookKind, heading: Heading): readonly HeadingMatch[] | null {
+  if (kind !== 'quarter' || heading.key.split(' ').includes('ltm')) return null;
+  // Each time named in a remark over a table would be taken off in turn, and each rest looked up twice.
+  if (heading.text.length > LONGEST_HEADING) return null;
+  const apart = apartFromTime(heading.text);
+  if (apart === null) return null;
+  const found = matchesOf(kind, readHeading(apart.rest));
+  if (!RESULTS.has(found[0]?.field ?? '')) return null;
+  return apart.covers === 'year' ? found : [leftOut(PART_OF_A_YEAR)];
+}
 function isMoney(kind: BookKind, field: string | null | undefined): boolean {
   const type = bookField(kind, field ?? '')?.type;
   return type === 'amount' || type === 'signed';
@@ -346,8 +387,8 @@ function wordsOfEveryKind(): EveryWord {
   if (everyWord !== undefined) return everyWord;
   const all = new Map<string, HeadingMatch[]>();
   const fields = new Set<string>();
-  for (const kind of Object.keys(BOOK_KIND_SPECS) as BookKind[]) {
-    for (const { key } of BOOK_KIND_SPECS[kind].fields) fields.add(key);
+  for (const kind of READ_KINDS) {
+    for (const { key } of readFieldsOf(kind)) fields.add(key);
     for (const [key, matches] of ofHeadingsAlone(kind))
       all.set(key, [...(all.get(key) ?? []), ...matches]);
   }
@@ -360,9 +401,7 @@ let wordsOfHeadings: ReadonlySet<string> | undefined;
 /** Whether a word is one that headings are made of, as `wordsOf` gives it: "fund", "size", "date". */
 export function isWordOfHeadings(word: string): boolean {
   wordsOfHeadings ??= new Set(
-    BOOK_KIND_ORDER.flatMap((kind) =>
-      [...ofHeadingsAlone(kind)].flatMap(([key]) => key.split(' ')),
-    ),
+    READ_KINDS.flatMap((kind) => [...ofHeadingsAlone(kind)].flatMap(([key]) => key.split(' '))),
   );
   return wordsOfHeadings.has(word);
 }
@@ -386,8 +425,10 @@ function howKnown(heading: Heading): Certainty {
   // "At entry" over figures says when they are of, and "Budget" that they are planned. That a
   // field has the name too makes no row of headings of it: where it is one, others that are known
   // stand beside it.
-  const { core, flags } = heading;
+  const { core, flags, text } = heading;
   if (core === '' && (flags.has('entry') || flags.has('forecast'))) return null;
+  // No kind has a place for "Row Labels", and nothing else than a pivot table is headed so.
+  if (PIVOT_ROWS.test(text) || PIVOT_FIGURES.test(text)) return 'certain';
   const { look, fields } = wordsOfEveryKind();
   let best: 'loose' | null = null;
   for (const core of [heading.key, ...coresOf(heading)]) {
@@ -396,7 +437,8 @@ function howKnown(heading: Heading): Certainty {
     if (!TITLES.has(core) && known.some(({ strength }) => strength === 'strong')) return 'certain';
     best = 'loose';
   }
-  return best ?? (byParts(heading, look, fields).length > 0 ? 'loose' : null);
+  if (best !== null || byParts(heading, look, fields).length > 0) return 'loose';
+  return overTime('quarter', heading) === null ? null : 'loose';
 }
 
 /**
@@ -432,7 +474,7 @@ const REMARKS: ReadonlySet<string> = new Set(['commentary', 'note']);
 /** Whether a heading is for certain over what a row is of, which has no date and no side: "Sector". */
 export function describesRow(heading: Heading): boolean {
   if (TITLES.has(heading.core)) return false;
-  const named = BOOK_KIND_ORDER.flatMap((kind) =>
+  const named = READ_KINDS.flatMap((kind) =>
     fieldsOfHeading(kind, heading).flatMap(({ field, strength }) =>
       field === null || strength !== 'strong' ? [] : (bookField(kind, field) ?? []),
     ),
@@ -444,7 +486,7 @@ export function describesRow(heading: Heading): boolean {
 
 /** Whether a heading is for certain that of a figure: an amount, a share, a multiple or a number of something. */
 export const namesFigure = (heading: Heading): boolean =>
-  BOOK_KIND_ORDER.some((kind) =>
+  READ_KINDS.some((kind) =>
     fieldsOfHeading(kind, heading).some(
       ({ field, strength }) =>
         field !== null && strength === 'strong' && OF_A_DAY.has(bookField(kind, field)?.type ?? ''),
@@ -485,7 +527,7 @@ export function isOtherDay(heading: Heading): boolean {
 
 /** Whether a heading is over the names of those the rows are of: "Company", "Fund", "Client". */
 export const isOverParties = (heading: Heading): boolean =>
-  BOOK_KIND_ORDER.some((kind) =>
+  READ_KINDS.some((kind) =>
     fieldsOfHeading(kind, heading).some(
       ({ field, strength }) =>
         strength === 'strong' && bookField(kind, field ?? '')?.party !== undefined,
@@ -520,7 +562,7 @@ export const fieldOfHeading = (kind: BookKind, heading: Heading): HeadingMatch |
 let namesOfSheets: ReadonlyMap<string, BookKind> | undefined;
 const sheetNames = (): ReadonlyMap<string, BookKind> =>
   (namesOfSheets ??= new Map(
-    (Object.entries(SHEET_NAMES) as [BookKind, string][]).flatMap(([kind, words]) =>
+    READ_KINDS.map((kind) => [kind, SHEET_NAMES[kind]] as const).flatMap(([kind, words]) =>
       words.split('|').map((word): [string, BookKind] => [headingKey(word), kind]),
     ),
   ));
@@ -533,6 +575,24 @@ export const kindOfWholeName = (name: string): BookKind | null =>
 const PASSING =
   /^(?:q[1-4]|fy|ytd|final|draft|copy|v\d+|new|old|current|latest|updated|master|data|sheet|tab|list|table|\d+)$/;
 
+/** The lists of those the figures of other sheets can be parted by. */
+const REGISTERS: ReadonlySet<BookKind> = new Set([
+  'vehicle',
+  'sponsor',
+  'fund',
+  'company',
+  'client',
+  'contact',
+]);
+/** "By vehicle" says what the figures of a sheet are parted by, and not what it holds. */
+const withoutParting = (name: string, instead: string): string =>
+  name
+    .split(/(?= - |[:(|_,])/)
+    .map((part) => {
+      const at = part.search(/(?:^| )by ./i);
+      return at === -1 ? part : `${part.slice(0, at)}${instead}`;
+    })
+    .join('');
 /** The end of a numbered name or of one with its legal form, with a colon before what is said of it. */
 const ENDS_NAME = /\s(?:[IVX]{1,5}|\d{1,2}|L\.?P\.?|LLC|Ltd|Inc)\.?: /g;
 /** What is said of a name behind a colon, the last where there are several; empty when nothing is. */
@@ -553,7 +613,9 @@ export function kindOfSheetName(name: string): BookKind | null {
     return wordsOf((dayIn(words)?.rest ?? words).join(' ')).filter((word) => !PASSING.test(word));
   };
   const whole = look(cut(name));
-  if (whole !== null) return whole;
+  // "Investments by vehicle" is no list of investment vehicles, whatever its words are.
+  const isParted = withoutParting(name, '') !== name;
+  if (whole !== null && !(isParted && REGISTERS.has(whole))) return whole;
   // "Sample Beach Fund of Funds I: fund commitments" has a name first, and then what it holds.
   const said = saidOfName(name);
   const held = said === '' ? null : kindOfSheetName(said);
@@ -562,7 +624,7 @@ export function kindOfSheetName(name: string): BookKind | null {
   const [before = '', ...behind] = name.split(', ');
   const alone = behind.length === 0 ? null : look(cut(before));
   if (alone !== null) return alone;
-  for (const part of name.split(/ - |[:(|_]| (?:by|for|in|of|at|as) /i)) {
+  for (const part of withoutParting(name, ' ').split(/ - |[:(|_]| (?:for|in|of|at|as) /i)) {
     const words = cut(part);
     for (let at = 0; at < words.length; at += 1) {
       const kind = look(words.slice(at));

@@ -154,7 +154,7 @@ describe('Add files', () => {
       /^A file waits here until you add, keep or remove it\. Closing this tab lets it go/;
     act(() => holdFiles([fileNamed(STAND_IN_FILES.flows)]));
     const flows = await line(STAND_IN_FILES.flows);
-    await waitFor(() => expect(flows).toHaveTextContent('1 thing to settle'));
+    await waitFor(() => expect(flows).toHaveTextContent('2 things to settle'));
     expect(screen.getByText(note)).toBeInTheDocument();
     const { key } = heldFile();
     act(() => markTaken(key, { id: 'taken-1', rows: [] }));
@@ -212,7 +212,7 @@ describe('Add files', () => {
     expect(again).toHaveFocus();
     expect(again).toHaveAttribute('aria-disabled', 'true');
     await answer();
-    await waitFor(() => expect(flows).toHaveTextContent('1 thing to settle'));
+    await waitFor(() => expect(flows).toHaveTextContent('2 things to settle'));
     expect(within(flows).getByRole('button', { name: /^Check and add/ })).toHaveFocus();
   });
 

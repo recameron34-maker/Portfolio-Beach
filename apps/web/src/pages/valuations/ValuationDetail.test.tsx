@@ -265,6 +265,21 @@ describe('valuation version screen', () => {
     expect(document.body.textContent).not.toContain(String.fromCharCode(0x2014));
   });
 
+  it('is in the currency its position is kept in, and the text it was locked by names it', async () => {
+    const inEuros = valuationDetailFixture({
+      fairValue: '12100000.00',
+      priorFairValue: '11000000.00',
+      changePct: '0.1',
+      currency: 'EUR',
+    });
+    mockApi(routes(['approver'], { [detailPath(params.id)]: ok(inEuros) }));
+    renderWithQuery(<ValuationDetailPage />);
+    expect(await screen.findByTestId('valuation-detail')).toBeInTheDocument();
+    expect(within(tile('Fair value')).getByText('EUR 12.1M')).toBeInTheDocument();
+    expect(within(tile('Prior fair value')).getByText('EUR 11.0M')).toBeInTheDocument();
+    expect(screen.getByTestId('valuation-lock-text')).toHaveTextContent('EUR');
+  });
+
   it('names the roles a viewer would need and keeps the screen read only', async () => {
     mockApi(routes(['viewer']));
     renderWithQuery(<ValuationDetailPage />);

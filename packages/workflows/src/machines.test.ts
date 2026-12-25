@@ -11,6 +11,8 @@ import {
 } from './machine.js';
 import type { Check, Machine, TransitionContext, TransitionResult } from './machine.js';
 import type {
+  BookCorrectionCommand,
+  BookCorrectionState,
   CapitalNoticeState,
   ClosingState,
   DealStage,
@@ -21,6 +23,7 @@ import {
   PACKAGE_POSITIONS_UNREAD,
   PACKAGE_PRIOR_RELEASE_UNREAD,
   SUPERSEDED_REASONS,
+  bookCorrectionMachine,
   capitalNoticeMachine,
   closingMachine,
   dealStageMachine,
@@ -147,6 +150,13 @@ const happyRecord = {
   people: [HEAD, DEAL],
   // A day of a repeated entry of the schedule that can be left out, or put back.
   dayFault: null,
+  // A file another person asked to take back, read as it is, with nothing resting on it. Who
+  // withdraws a request is among those who asked for it.
+  askedBy: OPS,
+  askers: [HEAD],
+  asAsked: true,
+  asShown: true,
+  nothingRestsOnIt: true,
 };
 
 interface CtxOverrides {
@@ -2199,5 +2209,88 @@ describe('report override (docs/18 section 19, decision 0031 D23)', () => {
         code: 'forbidden',
         message: `report_override: ${command} is not allowed from ${from}`,
       });
+  });
+});
+
+describe('taking back what a file wrote (docs/18 section 28, decision 0041 D39)', () => {
+  const asked = {
+    askedBy: DEAL,
+    askers: [DEAL],
+    asAsked: true,
+    asShown: true,
+    nothingRestsOnIt: true,
+  };
+  const step = (
+    from: BookCorrectionState,
+    command: BookCorrectionCommand,
+    roles: string[],
+    extra: CtxOverrides = {},
+  ) => attempt(bookCorrectionMachine, from, command, ctx(roles, { record: asked, ...extra }));
+
+  it('is decided by an approver who did not ask for it, and by nobody else', () => {
+    expect(step('Asked', 'approve', ['approver'])).toEqual({ ok: true, to: 'Approved' });
+    expect(step('Asked', 'refuse', ['approver'])).toEqual({ ok: true, to: 'Refused' });
+    for (const command of ['approve', 'refuse'] as const) {
+      expect(step('Asked', command, ['approver'], { actorId: DEAL })).toMatchObject({
+        ok: false,
+        code: 'precondition',
+        message: expect.stringContaining('a second person does (SEC-5.6)') as string,
+      });
+      for (const role of ['operations', 'deal_team', 'investor_relations', 'platform_admin'])
+        expect(step('Asked', command, [role]), role).toMatchObject({ ok: false, code: 'role' });
+    }
+    expect(step('Asked', 'refuse', ['approver'], { reason: null }).ok).toBe(false);
+  });
+
+  it('is approved for what was asked and shown, and while nothing rests on what leaves', () => {
+    for (const flags of [
+      { asAsked: false },
+      { asShown: false },
+      { nothingRestsOnIt: false },
+      { asShown: undefined },
+    ])
+      expect(
+        step('Asked', 'approve', ['approver'], { record: { ...asked, ...flags } }),
+      ).toMatchObject({ ok: false, code: 'precondition' });
+  });
+
+  it('is withdrawn by whoever asked for it, and by nobody else', () => {
+    expect(step('Asked', 'withdraw', ['operations'], { actorId: DEAL })).toEqual({
+      ok: true,
+      to: 'Withdrawn',
+    });
+    expect(step('Asked', 'withdraw', ['approver']).ok).toBe(false);
+    expect(step('Asked', 'withdraw', ['approver'], { record: {} }).ok).toBe(false);
+  });
+
+  it('is carried out once, by the system, and is final then', () => {
+    expect(step('Approved', 'finish', ['service'])).toEqual({ ok: true, to: 'Done' });
+    expect(step('Approved', 'finish', ['approver'])).toMatchObject({ ok: false, code: 'role' });
+    for (const from of ['Approved', 'Done', 'Refused', 'Withdrawn'] as const)
+      for (const command of ['approve', 'refuse', 'withdraw'] as const)
+        expect(step(from, command, ['approver'], { actorId: DEAL })).toMatchObject({
+          ok: false,
+          code: 'forbidden',
+        });
+  });
+
+  it('turns down the rows of the file that still wait, with why, as a step of the system', () => {
+    for (const from of ['validated', 'flagged'] as const) {
+      expect(attempt(stagingMachine, from, 'withdraw', ctx(['service']))).toEqual({
+        ok: true,
+        to: 'rejected',
+      });
+      for (const [roles, reason] of [
+        [['service'], null],
+        [['operations', 'deal_team', 'approver'], 'Not ours'],
+      ] as const)
+        expect(attempt(stagingMachine, from, 'withdraw', ctx([...roles], { reason })).ok).toBe(
+          false,
+        );
+      // What a person turns down is another command, which the system does not take.
+      expect(attempt(stagingMachine, from, 'reject', ctx(['service'])).ok).toBe(false);
+    }
+    // One that is in the book is taken out of it, and stays what it was: decided on.
+    expect(attempt(stagingMachine, 'promoted', 'withdraw', ctx(['service'])).ok).toBe(false);
   });
 });

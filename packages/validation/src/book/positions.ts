@@ -4,6 +4,7 @@ import { parseCellReference } from '@pb/xlsx';
 import { normalizeName } from '../linking.js';
 import { isMeasure, isMoney } from './columns.js';
 import type { BookField } from './kinds.js';
+import type { UnsaidCurrency } from './reading.js';
 import { inSentence, listed, moneyWords, say, spans, upper } from './say.js';
 import { DAY_OF } from './sections.js';
 
@@ -29,6 +30,8 @@ export interface PositionLine {
   findings: BookFinding[];
   /** Which security it says it is. */
   part: string | null;
+  /** Set where nothing in the file says what its amounts are in. */
+  unsaid?: UnsaidCurrency | undefined;
 }
 
 /** Rows that were added to another one, or that another one has added up already. */
@@ -44,6 +47,12 @@ const OF_WHOM = ['company', 'investmentNumber', 'vehicle', 'client', 'fund', 'sp
 
 const valueOf = ({ values }: PositionLine, key: string): string | null =>
   values.get(key)?.value ?? null;
+
+/** What the file leaves open of the currency of a position: what it does of its lines, unless one of them names it. */
+const openIn = (lines: readonly PositionLine[]): UnsaidCurrency | undefined =>
+  lines.some((line) => line.unsaid === undefined && valueOf(line, 'currency') !== null)
+    ? undefined
+    : lines.find(({ unsaid }) => unsaid !== undefined)?.unsaid;
 
 /** What shows that some lines are different parts: their securities, or the days they were bought. */
 function toldBy(lines: readonly PositionLine[]): 'part' | 'entryDate' | null {
@@ -118,6 +127,9 @@ const rowsOf = (lines: readonly PositionLine[]): string => {
   const rows = [...new Set(lines.map(({ row }) => row))];
   return `${rows.length === 1 ? 'row' : 'rows'} ${spans(rows)}`;
 };
+/** Whether they all stand on one row of the sheet, as columns side by side do. */
+const areOnOneRow = (lines: readonly PositionLine[]): boolean =>
+  new Set(lines.map(({ row }) => row)).size === 1;
 
 /** What several lines say of one field, as the position has it, with what there is to say of that. */
 function together(
@@ -143,10 +155,14 @@ function together(
     const lacking = lines.filter((line) => valueOf(line, key) === null);
     if (lacking.length === 0) return { filled, findings: [] };
     const gives = lacking.length === 1 ? 'gives' : 'give';
-    const message = `${upper(rowsOf(lacking))} ${gives} no ${inSentence(label)}, so the ${inSentence(label)} added up is without ${lacking.length === 1 ? 'it' : 'them'}.`;
+    const isOneRow = areOnOneRow(lines);
+    const which = isOneRow
+      ? `${lacking.length === 1 ? 'One' : String(lacking.length)} of the ${String(lines.length)} entries on ${rowsOf(lines)}`
+      : upper(rowsOf(lacking));
+    const message = `${which} ${gives} no ${inSentence(label)}, so the ${inSentence(label)} added up is without ${lacking.length === 1 ? 'it' : 'them'}.`;
     // The empty cell stands in the column the others are in.
     const [letters] = /^[A-Z]+/.exec(first.cell ?? '') ?? [];
-    const at = letters === undefined ? null : `${letters}${lacking[0]?.row ?? ''}`;
+    const at = letters === undefined || isOneRow ? null : `${letters}${lacking[0]?.row ?? ''}`;
     return { filled, findings: [say('lines_lack', 'warning', message, key, at)] };
   }
   if (type === 'date') {
@@ -192,7 +208,9 @@ function addUp<Line extends PositionLine>(
     values.set(key, filled);
     findings.push(...said);
   }
-  const rows = upper(rowsOf(lines));
+  const rows = areOnOneRow(lines)
+    ? `The ${String(lines.length)} entries on ${rowsOf(lines)}`
+    : upper(rowsOf(lines));
   const added =
     by === 'part'
       ? say(
@@ -209,6 +227,7 @@ function addUp<Line extends PositionLine>(
     ...first,
     values,
     findings: once([added, ...findings, ...lines.flatMap(({ findings: own }) => own)]),
+    unsaid: openIn(lines),
   };
 }
 
@@ -258,6 +277,7 @@ export function takeFromParts<Line extends PositionLine>(
       // A cell of its own that could not be read says so, and is not passed over.
       if (lead.findings.some((said) => said.severity === 'error' && said.field === key)) continue;
       const { filled, findings } = together(field, parts);
+      if (key === 'currency') lead.unsaid = openIn(parts);
       lead.values.set(key, filled);
       lead.findings.push(...findings);
     }
@@ -320,7 +340,11 @@ export function positionsOf<Line extends PositionLine>(
     if (led !== null && (currencies.length <= 1 || leftTo(led.lead, led.parts).length === 0)) {
       const { lead, parts } = led;
       const isTaken = lead.findings.some(({ code }) => code === 'lines_added');
-      kept.set(lead, { ...lead, findings: [...checkLead(lead, parts), ...lead.findings] });
+      kept.set(lead, {
+        ...lead,
+        findings: [...checkLead(lead, parts), ...lead.findings],
+        unsaid: openIn(group),
+      });
       const reason = `It is one security of the position on row ${lead.row}, ${isTaken ? 'and is added to it' : 'which has it added up already'}.`;
       added.push(...parts.map((line) => ({ line, reason, lead })));
       continue;

@@ -105,6 +105,36 @@ export interface ReportTemplateFile {
   templates: readonly ReportTemplate[];
 }
 
+/** The currency the labels of config/report_templates.json name in brackets: "End NAV (USD)". */
+const LABELLED_IN = 'USD';
+
+/**
+ * A template with the currency of a package in its labels. The amounts of a package are in one
+ * currency (docs/08 rule 19.2) and each label over them names it, so the labels follow it: "End
+ * NAV (USD)" is "End NAV (EUR)" in a package in euros. A package that names none is in the
+ * labels' own, and its template is as it is.
+ */
+export function labelledIn(template: ReportTemplate, currency: string | undefined): ReportTemplate {
+  if (currency === undefined || currency === LABELLED_IN) return template;
+  const named = <T extends { label: string }>(part: T): T => ({
+    ...part,
+    label: part.label.replace(`(${LABELLED_IN})`, `(${currency})`),
+  });
+  const blockIn = (block: TemplateBlock): TemplateBlock => {
+    if (block.kind === 'field') return named(block);
+    if (block.kind !== 'table') return block;
+    return {
+      ...block,
+      columns: block.columns.map(named),
+      ...(block.bar === undefined ? {} : { bar: named(block.bar) }),
+    };
+  };
+  return {
+    ...template,
+    sheets: template.sheets.map((sheet) => ({ ...sheet, blocks: sheet.blocks.map(blockIn) })),
+  };
+}
+
 /** How a template version is named in a message and on record. */
 export function templateKey(template: Pick<ReportTemplate, 'code' | 'version'>): string {
   return `${template.code}.v${template.version}`;

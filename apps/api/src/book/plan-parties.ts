@@ -3,6 +3,7 @@ import type { BookKind } from '@pb/contracts';
 import { normalizeName, placeOf } from '@pb/validation';
 import { fmtDate } from '../common/dates.js';
 import { joinList } from '../common/format.js';
+import { CLIENT_COLUMNS } from './client-columns.js';
 import { factNow, finding, labelOf, mention } from './model.js';
 import type {
   ClientCommitment,
@@ -55,7 +56,7 @@ const FACTS: Readonly<Record<PartyKind, readonly string[]>> = {
     'wantedToSee',
   ],
   company: ['sector', 'geography', 'description', 'headOfficeCity', 'headOfficeCountry'],
-  client: [],
+  client: Object.keys(CLIENT_COLUMNS),
 };
 /** A fact its table cannot leave empty: a form that empties it is told so. */
 const NEVER_EMPTY = new Set([
@@ -120,7 +121,6 @@ export const PARTY_PLANNERS = {
 } satisfies Partial<Record<BookKind, KindPlanner>>;
 
 function linkParty(plan: Plan, row: DraftRow, kind: PartyKind): void {
-  plan.currency(row);
   const party = row.recordId === null ? plan.party(row, kind) : renamed(plan, row, kind);
   row.subject = party;
   // The sponsor is linked even when the fund's own name is a question, so both are asked at once.
@@ -133,10 +133,8 @@ function linkParty(plan: Plan, row: DraftRow, kind: PartyKind): void {
   }
   endsInOrder(plan, row, party);
   if (sponsor !== null) fundSponsor(plan, row, party, sponsor, row.recordId !== null);
-  if (kind === 'company') {
-    otherNames(plan, row, party);
-    onTheMap(row, party);
-  }
+  if (kind === 'company' || kind === 'client') otherNames(plan, row, party);
+  if (kind === 'company') onTheMap(row, party);
 }
 
 /** How many cities of one name are written out. */
@@ -268,29 +266,29 @@ function renamed(plan: Plan, row: DraftRow, kind: PartyKind): Party | null {
 }
 
 /**
- * The names a company goes by beside its own, on its form or in a row of a file: each one not kept
- * yet is kept, and is that company's in the rest of the file. None is taken away.
+ * The names a company or a client goes by beside its own, on its form or in a row of a file: each
+ * one not kept yet is kept, and is that record's in the rest of the file. None is taken away.
  */
-function otherNames(plan: Plan, row: DraftRow, company: Party): void {
+function otherNames(plan: Plan, row: DraftRow, known: Party): void {
   const listed = (row.values.alsoKnownAs ?? '').split(';').map((part) => part.trim());
   if (row.recordId !== null && row.given.has('alsoKnownAs')) {
     const said = new Set(listed.map(normalizeName));
     const left = plan.input.record.otherNames
-      .filter(({ party, name }) => party === company && !said.has(normalizeName(name)))
+      .filter(({ party, name }) => party === known && !said.has(normalizeName(name)))
       .map(({ name }) => `"${name}"`);
     if (left.length > 0)
       finding(
         row,
         'note',
         'names_kept',
-        `${company.name} is still found by ${joinList(left)}: a name it goes by is not taken away.`,
+        `${known.name} is still found by ${joinList(left)}: a name it goes by is not taken away.`,
         'alsoKnownAs',
       );
   }
   for (const name of listed) {
     if (normalizeName(name) === '') continue;
-    const owners = plan.parties.exact('company', name);
-    if (owners.includes(company)) continue;
+    const owners = plan.parties.exact(known.kind, name);
+    if (owners.includes(known)) continue;
     const other = owners[0];
     if (other !== undefined) {
       const mayName = plan.parties.mayName(other);
@@ -300,15 +298,15 @@ function otherNames(plan: Plan, row: DraftRow, company: Party): void {
         'error',
         'name_taken',
         mayName
-          ? `"${name}" is the name of ${other.name}, so it cannot be another name of ${company.name}.`
+          ? `"${name}" is the name of ${other.name}, so it cannot be another name of ${known.name}.`
           : `The name "${name}" cannot be used here. Leave it out.`,
         'alsoKnownAs',
       );
       continue;
     }
-    row.writes.push({ what: 'alias', party: company, name });
-    plan.parties.alsoCalled(row, company, name);
-    if (company.onRecord)
+    row.writes.push({ what: 'alias', party: known, name });
+    plan.parties.alsoCalled(row, known, name);
+    if (known.onRecord)
       row.changes.push({ label: 'Also known as', field: 'alsoKnownAs', before: null, after: name });
   }
 }
@@ -366,7 +364,6 @@ export function fundSponsor(
 function linkClientCommitment(plan: Plan, row: DraftRow): void {
   const client = plan.party(row, 'client');
   const vehicle = plan.party(row, 'vehicle');
-  plan.currency(row, vehicle);
   if (client === null || vehicle === null) return;
   const all = plan.input.record.clientCommitments;
   const found =
@@ -416,8 +413,6 @@ function made(plan: Plan, row: DraftRow, client: Party, vehicle: Party): ClientC
 function linkFundHolding(plan: Plan, row: DraftRow): void {
   plan.notYet(row, 'asOf');
   plan.share(row, 'ownership');
-  // A list of names is in no currency, and neither is a share.
-  if (['cost', 'value'].some((field) => (row.values[field] ?? null) !== null)) plan.currency(row);
   const fund = plan.party(row, 'fund');
   const company = plan.party(row, 'company');
   const sponsor = plan.party(row, 'sponsor');
@@ -454,7 +449,8 @@ function linkContact(plan: Plan, row: DraftRow): void {
   const email = row.values.email ?? null;
   if (sponsor === null || email === null) return;
   const all = plan.input.record.contacts;
-  const byEmail = all.find((c) => c.facts.email === email);
+  const byEmail =
+    all.find((c) => c.facts.email === email) ?? all.find((c) => c.otherEmails.includes(email));
   const found = row.recordId === null ? byEmail : all.find((c) => c.id === row.recordId);
   /** Who has the address, as far as the reader may know. */
   const taken = (code: string, by: Contact, message: string): void => {
@@ -485,13 +481,17 @@ function linkContact(plan: Plan, row: DraftRow): void {
   }
   const contact =
     found ??
-    (again?.kind === 'contact' ? again : opened<Contact>(row, { kind: 'contact', sponsor }));
+    (again?.kind === 'contact'
+      ? again
+      : opened<Contact>(row, { kind: 'contact', sponsor, otherEmails: [] }));
   if (!contact.onRecord) {
     row.opens.add(contact);
     plan.newPairs.set(email, contact);
   }
   row.subject = contact;
-  facts(plan, row, contact, ['fullName', 'email', 'title']);
+  // A file with another address of theirs is about them and leaves the main one: their form changes it.
+  const isAnother = row.recordId === null && contact.otherEmails.includes(email);
+  facts(plan, row, contact, ['fullName', ...(isAnother ? [] : ['email']), 'title']);
 }
 
 /**
@@ -540,7 +540,6 @@ function linkRestrictedName(plan: Plan, row: DraftRow): void {
 
 /** A deal is known by its name and its sponsor. A file adds what it knows of one, and never moves it. */
 function linkDeal(plan: Plan, row: DraftRow): void {
-  plan.currency(row);
   plan.notYet(row, 'receivedDate');
   const sponsor = plan.party(row, 'sponsor');
   const fund = plan.party(row, 'fund');

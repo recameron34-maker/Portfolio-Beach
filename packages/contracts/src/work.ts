@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { doubleItem } from './doubles.js';
 import { decimalString, isoDate, uuid } from './schemas.js';
 import { givenTo, recordRef } from './tasks.js';
 
@@ -15,6 +16,7 @@ export const workKind = z.enum([
   'value_to_propose',
   'suggestion',
   'file',
+  'correction',
   'extraction',
   'document',
   'late_documents',
@@ -51,6 +53,7 @@ export const workStep = z.enum([
   'decide_suggestion',
   'settle_rows',
   'approve_rows',
+  'decide_correction',
   'review_figures',
   'classify_document',
   'ask_manager',
@@ -91,7 +94,7 @@ export const workStep = z.enum([
 export type WorkStep = z.infer<typeof workStep>;
 
 /** Overdue, due by the end of the week, due after it, or without a date. */
-export const workGroup = z.enum(['overdue', 'this_week', 'later', 'no_date']);
+export const workGroup = z.enum(['overdue', 'this_week', 'no_date', 'later']);
 export type WorkGroup = z.infer<typeof workGroup>;
 
 export const workLine = z
@@ -108,7 +111,10 @@ export const workLine = z
       .object({
         /** The record's own words: a title, a summary, the name of a file, what a comment says. */
         text: z.string().nullable(),
-        /** The type of a notice, a paper, a change or a note, the rule of an exception, the source of a file. */
+        /**
+         * The type of a notice, a paper, a change or a note, the rule of an exception, the source of a
+         * file, what a correction asks for (`take_back`, `join`, `part`).
+         */
         code: z.string().nullable(),
         periodEnd: isoDate.nullable(),
         version: z.number().int().nullable(),
@@ -118,10 +124,12 @@ export const workLine = z
         count: z.number().int().nullable(),
         /** The day a manager was last asked, a client asked, or a call was held. */
         on: isoDate.nullable(),
-        /** Who wrote the comment, or who asked at the client. */
+        /** Who wrote the comment, who asked at the client, or who asked for the correction. */
         by: z.string().nullable(),
         /** What is on record of the payment of a notice. */
         payment: z.enum(['to_confirm', 'other_amount', 'none']).nullable(),
+        /** The two records somebody asked to join, or to make two again. */
+        pair: doubleItem.nullable(),
       })
       .strict(),
     /** Whom it waits for: a person when it was given to one, else whoever holds one of the roles. */

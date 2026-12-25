@@ -56,6 +56,7 @@ export interface QuarterOnRecord {
   cash: string | null;
   totalEquity: string | null;
   commentary: string | null;
+  currency: string;
   status: string;
   isEntrySnapshot: boolean;
 }
@@ -90,8 +91,13 @@ export interface QuarterToPromote {
   /** The row the reviewer was shown (the staged row's target); else any row at (investment, period end). */
   targetId?: string | null;
   figures: QuarterlyFigures;
-  /** The currency of a quarter the promotion creates; US dollars when left out. A quarter on record keeps its own. */
+  /**
+   * What the figures are in; US dollars when left out. A quarter on record keeps its currency, and
+   * figures in another one are refused: nothing is converted (docs/08 rule 19.1).
+   */
   currency?: string;
+  /** Its own form says what its figures are in: all of them are read in `currency` from here on. */
+  putsCurrencyRight?: boolean;
   approval: QuarterApproval;
   lineage?: QuarterLineage;
   narrative?: QuarterNarrative;
@@ -146,9 +152,12 @@ const RECORD_COLUMNS = {
   cash: quarter.cash,
   totalEquity: quarter.totalEquity,
   commentary: quarter.commentary,
+  currency: quarter.currency,
   status: quarter.status,
   isEntrySnapshot: quarter.isEntrySnapshot,
 };
+
+const currencyOf = ({ currency = 'USD' }: QuarterToPromote): string => currency;
 
 /** Whether a promotion may write the entry snapshot: an approver puts it right, or only gaps are filled. */
 function mayWriteEntry(
@@ -191,6 +200,7 @@ function given<T extends object>(value: T | undefined): Partial<T> {
 /** The columns a promotion may write on a quarter that is on record; each writes those it names. */
 const WRITABLE = [
   ...QUARTERLY_FIGURE_KEYS,
+  'currency',
   'highlights',
   'commentary',
   'isEntrySnapshot',
@@ -211,6 +221,8 @@ type Writes = Partial<Record<(typeof WRITABLE)[number], unknown>>;
 function writesOf(input: QuarterToPromote): Writes {
   return {
     ...given(input.figures),
+    // What those on record are in already, unless this puts it right (refuse).
+    currency: currencyOf(input),
     status: APPROVED,
     ...input.approval,
     ...given(input.lineage),
@@ -258,7 +270,7 @@ async function onRecord(
 
 /** Refuses a promotion that the quarter on record does not allow. */
 function refuse(input: QuarterToPromote, existing: QuarterOnRecord | null): void {
-  const { label } = input;
+  const { label, putsCurrencyRight = false } = input;
   // The entry snapshot is the position's opening record (docs/03): no import and no extraction
   // ever changes it.
   if (existing?.isEntrySnapshot === true && !mayWriteEntry(existing, input))
@@ -270,6 +282,10 @@ function refuse(input: QuarterToPromote, existing: QuarterOnRecord | null): void
   if (existing?.status === 'record_status.superseded')
     throw quarterPrecondition(
       `${label}: the quarter on record is superseded, which a promotion never revives`,
+    );
+  if (existing !== null && existing.currency !== currencyOf(input) && !putsCurrencyRight)
+    throw quarterPrecondition(
+      `${label}: the quarter on record is in ${existing.currency}, and these figures are in ${currencyOf(input)}`,
     );
   input.check?.(existing);
 }
@@ -294,7 +310,7 @@ async function create(
             ...input.approval,
             ...given(input.lineage),
             isEntrySnapshot: input.atEntry?.is ?? false,
-            currency: input.currency ?? 'USD',
+            currency: currencyOf(input),
             highlights: input.narrative?.highlights ?? [],
             commentary: input.narrative?.commentary ?? null,
           })),
@@ -386,6 +402,7 @@ function promoted(
   // audit records what the record now holds).
   const after = figuresOf(row, keys);
   const { atEntry } = input;
+  const currency = currencyOf(input);
   return {
     id: row.id,
     created: existing === null,
@@ -398,11 +415,19 @@ function promoted(
       reason: input.approval.approvalReason,
       details: {
         ...input.details,
-        before:
-          atEntry === undefined
-            ? before
-            : { ...before, isEntrySnapshot: existing?.isEntrySnapshot ?? false },
-        after: atEntry === undefined ? after : { ...after, isEntrySnapshot: atEntry.is },
+        before: {
+          ...before,
+          ...(atEntry === undefined ? {} : { isEntrySnapshot: existing?.isEntrySnapshot ?? false }),
+          ...(existing === null || existing.currency === currency
+            ? {}
+            : { currency: existing.currency }),
+        },
+        after: {
+          ...after,
+          ...(atEntry === undefined ? {} : { isEntrySnapshot: atEntry.is }),
+          // US dollars go without saying, unless they are what is put right.
+          ...((existing?.currency ?? 'USD') === currency ? {} : { currency }),
+        },
       },
     },
   };

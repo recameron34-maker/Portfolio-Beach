@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
+import { useAmounts } from '../../lib/amounts.js';
 import { ChartFigure } from './ChartFigure.js';
 import type { TooltipState } from './ChartFigure.js';
 import {
@@ -18,7 +19,7 @@ import {
 } from './scale.js';
 import type { ValueKind } from './scale.js';
 import { useSharedDomain } from './shared-scale.js';
-import { useWidth } from './useWidth.js';
+import { drawn, useWidth } from './useWidth.js';
 
 export interface BarDatum {
   label: string;
@@ -61,7 +62,8 @@ export function HorizontalBars({
   summary: string;
   testId?: string | undefined;
 }): ReactNode {
-  const [ref, width, measured] = useWidth();
+  const { axis } = useAmounts();
+  const [ref, width, measured, scale] = useWidth();
   const [tooltip, setTooltip] = useState<TooltipState | null>(null);
   const hasEmphasis = data.some((d) => d.emphasis === true);
   const names = data.map((d) => d.label);
@@ -72,7 +74,7 @@ export function HorizontalBars({
     widestLabel(names),
   );
   const ticks = niceTicks(min, max, 4);
-  const tickText = axisLabels(ticks, kind);
+  const tickText = axis(axisLabels(ticks, kind));
   const lo = ticks[0] ?? 0;
   const hi = ticks[ticks.length - 1] ?? 1;
   const rows = barRows(width, names, widest);
@@ -109,9 +111,7 @@ export function HorizontalBars({
       <div ref={ref} className="pb-chart-canvas">
         <svg
           className="pb-chart-svg"
-          width={width}
-          height={height}
-          viewBox={`0 0 ${width} ${height}`}
+          {...drawn(width, height, scale)}
           role="group"
           aria-label={title}
           data-labels={rows.layout}

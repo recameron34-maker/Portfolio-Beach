@@ -12,7 +12,7 @@ import {
   PageHeader,
   PageSkeleton,
 } from '../../components/ui.js';
-import { formatMoneyM, labelOf } from '../../lib/format.js';
+import { formatMoneyMIn, labelOf } from '../../lib/format.js';
 import { opportunityQuery } from './api.js';
 import { ClosingPanel } from './ClosingPanel.js';
 import { StageWord } from './Opportunity.js';
@@ -69,7 +69,7 @@ export function ClosingPage(): ReactNode {
           <span className="pb-meta-list">
             <span>{d.companyName}</span>
             <span>{labelOf(d.dealType)}</span>
-            <span>Target {formatMoneyM(d.targetCommitment)}</span>
+            <span>Target {formatMoneyMIn(d.targetCommitment, d.currency)}</span>
           </span>
         }
         actions={<StageWord stage={d.stage} daysInStage={d.daysInStage} />}

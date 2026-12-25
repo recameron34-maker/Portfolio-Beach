@@ -1,3 +1,6 @@
+import { onTextSize } from '../app/text-size.js';
+import { inPx } from './units.js';
+
 /*
  * Even rows of stat tiles. An auto-fit grid puts as many tiles in a row as fit, so eight tiles read
  * 5 + 3 and six read 5 + 1. balanceTiles keeps the same number of rows but spreads the tiles evenly
@@ -22,7 +25,7 @@ export function balanceTiles(grid: HTMLElement | null): (() => void) | undefined
   if (grid === null || typeof ResizeObserver === 'undefined') return undefined;
   const fit = (): void => {
     const style = getComputedStyle(grid);
-    const min = Number.parseFloat(style.getPropertyValue('--pb-tile-min'));
+    const min = inPx(style.getPropertyValue('--pb-tile-min'));
     const gap = Number.parseFloat(style.columnGap) || 0;
     if (!Number.isFinite(min) || min <= 0) return;
     const cells = [...grid.children].reduce(
@@ -44,7 +47,9 @@ export function balanceTiles(grid: HTMLElement | null): (() => void) | undefined
   const changed = new MutationObserver(fit);
   resized.observe(grid);
   changed.observe(grid, { childList: true });
+  const larger = onTextSize(fit);
   return () => {
+    larger();
     resized.disconnect();
     changed.disconnect();
   };

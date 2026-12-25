@@ -164,7 +164,7 @@ describe('deal fit: how an opportunity sits against the portfolio', () => {
       // what the held positions of its type have paid in.
       const sizes =
         deal.dealType === FUND_TYPE
-          ? commitments.filter((c) => c.positionId !== null).map((c) => c.amount)
+          ? commitments.filter((c) => c.positionId !== null).map((c) => c.amount!)
           : book
               .filter((p) => p.isActive && p.dealType === deal.dealType && p.invested !== null)
               .map((p) => p.invested!);

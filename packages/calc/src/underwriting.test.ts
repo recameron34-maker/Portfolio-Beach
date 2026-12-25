@@ -109,6 +109,7 @@ describe('the names (docs/08 section 11)', () => {
     expect(PLAN_STATUSES).toEqual(['ahead', 'on_plan', 'behind']);
     expect(PLAN_METRIC_REASONS).toEqual([
       'no_current_quarter',
+      'other_currency',
       'before_plan_start',
       'past_plan_end',
       'missing_plan_figure',
@@ -119,8 +120,8 @@ describe('the names (docs/08 section 11)', () => {
 
   it('keeps the reasons of the actual bridge in step with the value creation views', () => {
     expect(UNDERWRITING_FORMS).toEqual(['equity', 'credit']);
-    expect(PLAN_PROGRESS_REASONS.slice(0, 5)).toEqual(VALUE_CREATION_REASONS.slice(0, 5));
-    expect(PLAN_PROGRESS_REASONS.slice(5)).toEqual(['missing_plan_figure']);
+    expect(PLAN_PROGRESS_REASONS.slice(0, 6)).toEqual(VALUE_CREATION_REASONS.slice(0, 6));
+    expect(PLAN_PROGRESS_REASONS.slice(6)).toEqual(['missing_plan_figure']);
     expect(PLAN_PATH_REASONS).toEqual([
       'past_plan_end',
       'payments_missing',
@@ -994,6 +995,58 @@ describe('underwritingComparison (the comparison as it travels)', () => {
       ),
       { numRuns: 200 },
     );
+  });
+
+  describe('a company whose quarters or plan are in another currency (rule 19.7)', () => {
+    const IN_EUROS = { currency: 'EUR' } as const;
+    const euros = { entry: { ...ENTRY, ...IN_EUROS }, current: { ...QUARTER, ...IN_EUROS } };
+    const quarters = [
+      { ...point('2022-06-30', '220000000.00', '47000000.00', '140000000.00'), ...IN_EUROS },
+      point('2023-06-30', '240000000.00', '55000000.00', '130000000.00'),
+      { ...QUARTER, ...IN_EUROS },
+    ];
+
+    it('answers as ever where the case and every quarter are in one', () => {
+      const own = { ...euros, quarters: [quarters[0]!, quarters[2]!] };
+      const plain = { quarters: own.quarters.map(({ currency: _, ...quarter }) => quarter) };
+      expect(compare(own, IN_EUROS)).toEqual(compare(plain));
+    });
+
+    it('sets no quarter against a plan of another one, and says so', () => {
+      const { metrics, headline, series, valueCreation, returns } = compare({
+        ...euros,
+        quarters,
+      });
+      expect(headline).toBeNull();
+      for (const row of metrics) {
+        expect(row).toMatchObject({ plan: null, variance: null, variancePct: null, status: null });
+        expect(row.notCalculable).toBe('other_currency');
+        expect(row.actual).toBe(toDecimalString(D(QUARTER[FIELD[row.metric]]!)));
+      }
+      // The chart has one axis: a quarter of another currency is no point of it.
+      for (const { points: rows } of series)
+        expect(rows.map((r) => r.periodEnd)).toEqual(['2021-06-30', '2023-06-30', '2026-06-30']);
+      expect(series[0]!.points[1]!.actual).toBe('55000000');
+      // The company's own bridge stands; the planned one starts from a snapshot in euros.
+      expect(valueCreation!.actual).not.toBeNull();
+      expect(valueCreation).toMatchObject({
+        planned: null,
+        progress: null,
+        notCalculable: 'other_currency',
+      });
+      // A rate of return and a multiple have no currency.
+      expect(returns).toEqual(compare().returns);
+    });
+
+    it('names no quarter before it names the currency of one', () => {
+      const none = compare(
+        { current: null, bridge: null, bridgeNotCalculable: 'no_current_quarter' },
+        IN_EUROS,
+      );
+      expect(none.metrics[0]!.notCalculable).toBe('no_current_quarter');
+      const early = { ...QUARTER, periodEnd: '2020-06-30', ...IN_EUROS };
+      expect(compare({ current: early }).metrics[0]!.notCalculable).toBe('other_currency');
+    });
   });
 
   it('holds the plan dates alone when there is no current quarter', () => {

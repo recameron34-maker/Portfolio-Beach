@@ -254,6 +254,51 @@ export const statedPayments = z
   .strict();
 export type StatedPayments = z.infer<typeof statedPayments>;
 
+/*
+ * Amounts in more than one currency (docs/08 section 19, decision 0041 D26). What covers more than
+ * one vehicle is in the book's currency, a vehicle's own page in the vehicle's, and a position's own
+ * page in the position's. Every field below is left out of an answer in which nothing was put into
+ * another currency, as in the whole of a book that has one.
+ */
+
+/** The exchange rates that figures wait for: a currency, and the days, each once and in order. */
+export const ratesMissing = z.object({ currency: z.string(), days: z.array(isoDate) }).strict();
+export type RatesMissing = z.infer<typeof ratesMissing>;
+
+/** An exchange rate a figure was converted at: `date` is its own day, on or before the one asked for. */
+export const rateUsed = z
+  .object({ currency: z.string(), day: isoDate, date: isoDate, dollars: decimalString })
+  .strict();
+export type RateUsed = z.infer<typeof rateUsed>;
+
+/** The figures of a position or a commitment that another currency can leave open. */
+export const CONVERTED_FIGURES = [
+  'committed',
+  'paid_in',
+  'received',
+  'unfunded',
+  'value',
+  'irr',
+] as const;
+export type ConvertedFigure = (typeof CONVERTED_FIGURES)[number];
+
+/**
+ * What stands behind the figures of a record that is kept in another currency than the one they
+ * are given in: the currency it is kept in, which of the figures are known in that one and open
+ * here, and why they are: a rate that is not on record, or a total nobody gave a day of.
+ */
+export const converted = z
+  .object({
+    from: z.string(),
+    open: z.array(z.enum(CONVERTED_FIGURES)).optional(),
+    ratesMissing: z.array(ratesMissing).optional(),
+    withoutDay: z.literal(true).optional(),
+    /** The rates at which what is still open of a commitment counts: the last ones by the date. */
+    openAt: z.array(rateUsed).optional(),
+  })
+  .strict();
+export type Converted = z.infer<typeof converted>;
+
 /**
  * One row of the portfolio grid (M9 metrics from packages/calc, null where not calculable). The
  * ids let a page link a position to its vehicle and sponsor, and tie a task to its company or its
@@ -321,7 +366,8 @@ export const investmentSummary = z.object({
   /**
    * Why grossIrr is missing or not meaningful; no_valuation: something still held or owed has no
    * Locked mark; payments_missing and undated_flows: a payment is not on record, or is known only
-   * within a stated total (docs/08 section 18).
+   * within a stated total (docs/08 section 18); rate_missing: an amount in another currency has no
+   * exchange rate for its day (section 19).
    */
   irrFlag: z
     .enum([
@@ -334,6 +380,7 @@ export const investmentSummary = z.object({
       'no_valuation',
       'payments_missing',
       'undated_flows',
+      'rate_missing',
     ])
     .nullable(),
   /**
@@ -345,6 +392,8 @@ export const investmentSummary = z.object({
   commitmentId: uuid.nullable().default(null),
   fundStrategy: z.string().nullable().default(null),
   calcVersion: z.string(),
+  /** Of a position that is kept in another currency than the one of these figures. */
+  converted: converted.optional(),
 });
 export type InvestmentSummary = z.infer<typeof investmentSummary>;
 
@@ -359,6 +408,8 @@ export type InvestmentPage = z.infer<typeof investmentPage>;
 /** One approved quarter's figures and the ratios docs/08 section 4 derives from them. */
 export const operatingPeriod = z.object({
   periodEnd: isoDate,
+  /** The currency the company reports it in; left out where it is the book's. */
+  currency: z.string().optional(),
   revenueLtm: decimalString.nullable(),
   ebitdaLtm: decimalString.nullable(),
   ev: decimalString.nullable(),
@@ -458,6 +509,31 @@ export const classHeld = z
 export type ClassHeld = z.infer<typeof classHeld>;
 
 export const investmentDetail = investmentSummary.extend({
+  /** The currency the position is kept in, and every amount of its own here; left out where it is the book's. */
+  currency: z.string().optional(),
+  /**
+   * What it comes to in the book's currency, which is where it stands in every list and total: each
+   * payment at the rate of its own day, and the value at the rates of `valueAt`. Left out of a
+   * position that is kept in that currency.
+   */
+  inBookCurrency: investmentSummary
+    .pick({
+      invested: true,
+      distributions: true,
+      nav: true,
+      grossMoic: true,
+      grossIrr: true,
+      irrFlag: true,
+    })
+    .extend({ currency: z.string(), converted, valueAt: z.array(rateUsed) })
+    .strict()
+    .optional(),
+  /**
+   * The commitment behind a fund position that is kept in another currency than the book's, in the
+   * position's own as its other figures are: the list of commitments has it in the book's. Left out
+   * of every other position.
+   */
+  commitment: z.lazy(() => fundCommitmentRow).optional(),
   companyId: uuid,
   sponsorFundId: uuid.nullable(),
   /**
@@ -561,6 +637,8 @@ export const vehicleSummary = z.object({
   activeInvestments: z.number().int(),
   /** LP commitment total, visible only to roles entitled to client data; null otherwise. */
   lpCommitmentsTotal: decimalString.nullable(),
+  /** The vehicle's currency, which that total is in; left out of a list where it is the book's. */
+  currency: z.string().optional(),
 });
 export const vehicleList = z.object({ items: z.array(vehicleSummary) });
 export type VehicleList = z.infer<typeof vehicleList>;
@@ -682,6 +760,14 @@ export const poolCoverage = z
     withoutDistributions: z.number().int(),
     /** Positions whose payments are stated as totals, so no IRR runs over them. */
     withoutDates: z.number().int(),
+    /**
+     * In a pool of more than one currency (docs/08 section 19), left out in every other: positions
+     * a figure of which waits for an exchange rate, those whose stated totals no day says how to
+     * convert, and the rates themselves.
+     */
+    withoutRate: z.number().int().optional(),
+    withoutDay: z.number().int().optional(),
+    ratesMissing: z.array(ratesMissing).optional(),
     multiplesOver: pooledMultiples.strict().nullable(),
     irrOver: z
       .object({ count: z.number().int(), grossIrr: decimalString.nullable(), irrFlag })
@@ -703,15 +789,26 @@ export const pooledMetrics = pooledMultiples.extend({
 });
 export type PooledMetrics = z.infer<typeof pooledMetrics>;
 
-export const seriesPoint = z.object({ periodEnd: isoDate, value: decimalString.nullable() });
+export const seriesPoint = z.object({
+  periodEnd: isoDate,
+  value: decimalString.nullable(),
+  /** The exchange rates the value waits for, where it is open for want of them. */
+  ratesMissing: z.array(ratesMissing).optional(),
+});
 export type SeriesPoint = z.infer<typeof seriesPoint>;
 
+/**
+ * What moved in a year. A payment in another currency without an exchange rate of its day leaves
+ * its year open, and the running net from that year on (docs/08 rule 19.6).
+ */
 export const flowSeriesPoint = z.object({
   period: z.string(),
-  contributions: decimalString,
-  distributions: decimalString,
-  net: decimalString,
-  cumulativeNet: decimalString,
+  contributions: decimalString.nullable(),
+  distributions: decimalString.nullable(),
+  net: decimalString.nullable(),
+  cumulativeNet: decimalString.nullable(),
+  /** The exchange rates the year waits for. */
+  ratesMissing: z.array(ratesMissing).optional(),
 });
 
 /**
@@ -737,6 +834,13 @@ export const exposureBucket = z.object({
    */
   withoutValue: z.number().int().default(0),
   withoutPayments: z.number().int().default(0),
+  /**
+   * Where a position is kept in another currency (docs/08 section 19): how many are not in `nav`,
+   * and how many not in `invested`, for want of an exchange rate, or of a day to take one of. Each
+   * is left out at none.
+   */
+  withoutRate: z.number().int().optional(),
+  investedWithoutRate: z.number().int().optional(),
 });
 export type ExposureBucket = z.infer<typeof exposureBucket>;
 
@@ -781,6 +885,8 @@ export const analyticsSummary = z.object({
      * vehicle's NAV in `vehicle`; a vehicle with no value at all has no row.
      */
     vehicleByDealType: z.array(vehicleDealTypeRow),
+    /** By the currency a position is kept in; left out where that is the book's for all of them. */
+    currency: z.array(exposureBucket).optional(),
   }),
   /**
    * NAV at each calendar quarter end, oldest first, the latest `analytics.navSeriesQuarters`
@@ -808,6 +914,7 @@ export const analyticsSummary = z.object({
       invested: decimalString.nullable().default(null),
       distributions: decimalString.nullable().default(null),
       payments: paymentsBasis.default('dated'),
+      converted: converted.optional(),
     }),
   ),
   calcVersion: z.string(),
@@ -862,7 +969,8 @@ export const fundCommitmentRow = z.object({
   terms: fundTerms.default(NO_FUND_TERMS),
   /** Set only for client-directed (separate account) commitments the caller is entitled to see. */
   clientName: z.string().nullable(),
-  amount: decimalString,
+  /** Null only for want of an exchange rate, for a commitment in another currency. */
+  amount: decimalString.nullable(),
   called: decimalString.nullable(),
   distributed: decimalString.nullable(),
   recallable: decimalString.nullable(),
@@ -903,6 +1011,8 @@ export const fundCommitmentRow = z.object({
   tvpi: decimalString.nullable().default(null),
   irr: decimalString.nullable().default(null),
   irrFlag: irrFlag.default(null),
+  /** Of a commitment that is kept in another currency than the one of these figures. */
+  converted: converted.optional(),
 });
 export type FundCommitmentRow = z.infer<typeof fundCommitmentRow>;
 
@@ -951,7 +1061,8 @@ export const clientVehicleShare = z.object({
   vehicleId: uuid,
   vehicleName: z.string(),
   vehicleType: z.string(),
-  commitment: decimalString,
+  /** Null only for want of an exchange rate, for a vehicle in another currency. */
+  commitment: decimalString.nullable(),
   closingNumber: z.number().int(),
   ownershipPct: decimalString.nullable(),
   commitmentDate: isoDate,
@@ -967,11 +1078,18 @@ export const clientVehicleShare = z.object({
    * when nothing is open, and with no ownership on record, which leaves every share open.
    */
   coverage: poolCoverage.nullable().default(null),
+  /** Of a commitment to a vehicle that is kept in another currency than the one of these figures. */
+  converted: converted.optional(),
 });
 
 export const clientSummary = z.object({
   id: uuid,
   name: z.string(),
+  /**
+   * A client, a prospect or a former client (decision 0041 D40); null where nobody said, which is a
+   * client. Defaults to null on parse so answers recorded before the field existed still read.
+   */
+  status: z.string().nullable().default(null),
   reportingBases: z.array(z.string()),
   reportingCadence: z.string(),
   vehicles: z.array(clientVehicleShare),
@@ -1220,6 +1338,8 @@ export const valuationRow = z.object({
   version: z.number().int(),
   state: valuationState,
   method: z.string(),
+  /** The currency the position is kept in, which its amounts are in; left out where it is the book's. */
+  currency: z.string().optional(),
   fairValue: decimalString,
   /** Latest Locked fair value for the previous quarter end, when one exists. */
   priorFairValue: decimalString.nullable(),
@@ -1516,6 +1636,8 @@ export type QuarterSource = z.infer<typeof quarterSource>;
 
 export const quarterRow = z.object({
   periodEnd: isoDate,
+  /** The currency the company reports it in; left out where it is the book's. */
+  currency: z.string().optional(),
   isEntrySnapshot: z.boolean(),
   status: z.string(),
   revenueLtm: decimalString.nullable(),
@@ -1710,6 +1832,14 @@ export const auditChange = z.object({
 });
 export type AuditChange = z.infer<typeof auditChange>;
 
+/** Two records that were joined, or may be one (doubles.ts), by their ids: the one that stays first. */
+export const recordPair = z.object({
+  kind: z.enum(['sponsor', 'fund', 'company', 'client', 'contact']),
+  stays: uuid,
+  leaves: uuid,
+});
+export type RecordPair = z.infer<typeof recordPair>;
+
 export const auditEventRow = z.object({
   id: z.string(),
   at: z.string(),
@@ -1721,10 +1851,24 @@ export const auditEventRow = z.object({
   /**
    * What the record is called, and its day where records share a name. Read as the person who
    * asks: null for a record past a wall (SEC-5.3), for one that is gone, and for no one record.
+   * `takenOut`: an approved correction took it out of the book, so it has no page any more.
    */
-  record: z.object({ name: z.string(), date: isoDate.nullable() }).nullable(),
-  /** Old value and new, where the event keeps them; none without the record. */
+  record: z
+    .object({
+      name: z.string(),
+      date: isoDate.nullable(),
+      /** The currency its amounts are kept in; left out where they are US dollars. */
+      currency: z.string().optional(),
+      takenOut: z.literal(true).optional(),
+    })
+    .nullable(),
+  /**
+   * Old value and new, where the event keeps them; none without the record. Another record is given
+   * by its name to whoever may read it, and by its id to anybody else.
+   */
   changes: z.array(auditChange),
+  /** The two records an event about a join is of (doubles.ts), for the page where it can be undone. */
+  pair: recordPair.optional(),
   /** Of a list that was taken away (SEC-5.5): which, how many rows, and the hash of an evidence file. */
   taken: z
     .object({ list: z.string(), rows: z.number().int(), sha256: z.string().nullable() })
@@ -1956,6 +2100,8 @@ export const weeklyScheduleLine = z.object({
   grossIrr: decimalString.nullable(),
   /** Why the gross IRR is not shown as a figure; the report's footnote names the word shown. */
   irrFlag,
+  /** Of a position that is kept in another currency than the report's, which is the book's. */
+  converted: converted.optional(),
 });
 
 /** The positions one vehicle holds on the as-of date, by number. */
@@ -2225,6 +2371,12 @@ export const intakeFile = z.object({
   /** Data exceptions the import opened (unmatched or guarded names, fair values that do not tie). */
   exceptions: z.number().int(),
   rowVersion: z.number().int(),
+  /**
+   * What became of a file of the book beside its rows (decision 0041 D39): what it wrote was taken
+   * back, whole or but for what later work rests on, or is asked to be; or a newer reading of the
+   * same file took its place while it waited.
+   */
+  outcome: z.enum(['taken_back', 'partly_taken_back', 'take_back_asked', 'set_aside']).optional(),
 });
 export type IntakeFile = z.infer<typeof intakeFile>;
 
@@ -2312,6 +2464,11 @@ export const weeklyRow = z.object({
   reportDate: z.string().nullable(),
   /** The reported value as the file wrote it, a decimal string when it is one. */
   reportedValue: z.string().nullable(),
+  /**
+   * The currency of the two values where the position is kept in another than US dollars: the file
+   * names none, so its value is read in the position's own (docs/08 rule 19.1).
+   */
+  currency: z.string().optional(),
   priorValue: decimalString.nullable(),
   priorSource: weeklyPriorSource.nullable(),
   priorDate: isoDate.nullable(),
@@ -2860,6 +3017,8 @@ export const documentSummary = z.object({
   classifiedAt: z.string().nullable(),
   duplicateOfId: uuid.nullable(),
   latestRun: z.object({ id: uuid, state: extractionRunState }).nullable(),
+  /** The later paper about the same that replaces this one (decision 0041, D39), when the caller may open it. */
+  replacedById: uuid.optional(),
 });
 export type DocumentSummary = z.infer<typeof documentSummary>;
 
@@ -2873,6 +3032,54 @@ export const documentDuplicate = z.object({
 });
 export type DocumentDuplicate = z.infer<typeof documentDuplicate>;
 
+/* Two papers about the same: a statement, a report or a notice that came again (decision 0041, D39). */
+
+/** The kinds of the book a paper gives figures of. */
+export const paperKind = z.enum(['statement', 'quarter', 'fund_holding', 'notice']);
+/** A figure the later of two papers gives otherwise than the earlier one, or alone. */
+export const paperChange = z.object({
+  kind: paperKind,
+  /** What the figure is of, such as an account or a quarter of a company. */
+  about: z.string(),
+  field: z.string(),
+  earlier: z.string().nullable(),
+  later: z.string(),
+  /** What each of the two states its amounts in, as far as one of them says. */
+  currencies: z.object({ earlier: z.string().nullable(), later: z.string().nullable() }),
+});
+export type PaperChange = z.infer<typeof paperChange>;
+/** How many of the changes between two papers are listed; `figures.changed` counts them all. */
+export const PAPER_CHANGES = 50;
+
+/**
+ * How two papers about the same stand: the later one replaces the earlier one, it says the same, it
+ * waits for approval, both count because somebody said so, or nobody has said yet.
+ */
+export const paperStanding = z.enum(['replaced', 'same', 'waits', 'beside', 'open']);
+/** Another paper about the same as this one: of the same account, company or fund, and the same day. */
+export const otherPaper = z.object({
+  id: uuid,
+  title: z.string(),
+  addedAt: z.string(),
+  /** It is the later one of the two. */
+  isLater: z.boolean(),
+  stands: paperStanding,
+  /** The person who said how they stand, and when; null where their figures say it, or nobody has. */
+  saidBy: z.string().nullable(),
+  saidAt: z.string().nullable(),
+  /**
+   * How many figures the earlier one gives, how many of them the later one gives too, and how many
+   * it gives otherwise or in addition. Null where one of the two was not read, or its rows are not
+   * for this reader.
+   */
+  figures: z
+    .object({ given: z.number().int(), again: z.number().int(), changed: z.number().int() })
+    .nullable(),
+  /** The first of what changed, at most PAPER_CHANGES. */
+  changes: z.array(paperChange),
+});
+export type OtherPaper = z.infer<typeof otherPaper>;
+
 export const documentDetail = documentSummary.extend({
   /** Every other document with the same content hash the caller may see. */
   duplicates: z.array(documentDuplicate),
@@ -2882,6 +3089,8 @@ export const documentDetail = documentSummary.extend({
    * where no file is ever taken in, which is the demo.
    */
   takenInAs: z.array(z.object({ fileId: uuid, receivedAt: z.string() })).optional(),
+  /** The other papers about the same, newest first; left out where there is none. */
+  otherPapers: z.array(otherPaper).optional(),
 });
 export type DocumentDetail = z.infer<typeof documentDetail>;
 
@@ -2952,7 +3161,22 @@ export const documentFacts = documentClassifyCommand
     message: 'Say what kind of document it is.',
   });
 export type DocumentFacts = z.infer<typeof documentFacts>;
-export const documentCommandBody = z.discriminatedUnion('command', [documentClassifyCommand]);
+/**
+ * What a person says of two papers about the same where their figures do not say it (decision 0041,
+ * D39): this one replaces the other, the other replaces this one, or both count.
+ */
+const documentCompareCommand = z
+  .object({
+    command: z.literal('compare'),
+    otherId: uuid,
+    answer: z.enum(['replaces', 'replaced', 'beside']),
+  })
+  .strict();
+export type DocumentCompareCommand = z.infer<typeof documentCompareCommand>;
+export const documentCommandBody = z.discriminatedUnion('command', [
+  documentClassifyCommand,
+  documentCompareCommand,
+]);
 export type DocumentCommandBody = z.infer<typeof documentCommandBody>;
 
 /**
@@ -3620,13 +3844,14 @@ export type ExtractionDefinitions = z.infer<typeof extractionDefinitions>;
 
 /**
  * Why a figure of the value creation views is not calculable: the list of the calculation
- * library (VALUE_CREATION_REASONS in @pb/calc), which orders its roll-up by it. The first five
+ * library (VALUE_CREATION_REASONS in @pb/calc), which orders its roll-up by it. The first six
  * say why a company has no EBITDA bridge: no approved entry snapshot, an approved entry snapshot
- * dated after the as-of date, no approved quarter on or before the as-of date (or the exit), an
- * EBITDA, EV or net debt missing at either end, or an EBITDA at or below zero at either end. The
- * last two say why our gain is not set against a bridge that stands: the company's equity value
- * at entry is not positive (no stake), or our own gain is not calculable (no Locked valuation,
- * or nothing invested).
+ * dated after the as-of date, no approved quarter on or before the as-of date (or the exit), the
+ * two ends reported in two currencies, an EBITDA, EV or net debt missing at either end, or an
+ * EBITDA at or below zero at either end. The last three say why our gain is not set against a
+ * bridge that stands: the company's equity value at entry is not positive (no stake), our own gain
+ * is not calculable (no Locked valuation, or nothing invested), or no exchange rate is on record
+ * to put the bridge or the stake into the currency of our gain (docs/08 section 19).
  */
 export const valueCreationReason = z.enum(VALUE_CREATION_REASONS);
 export type ValueCreationReason = z.infer<typeof valueCreationReason>;
@@ -3636,6 +3861,7 @@ export const bridgeReason = valueCreationReason.extract([
   'no_entry_snapshot',
   'entry_snapshot_forward_dated',
   'no_current_quarter',
+  'other_currency',
   'missing_figures',
   'non_positive_ebitda',
 ]);
@@ -3645,6 +3871,8 @@ export type BridgeReason = z.infer<typeof bridgeReason>;
 export const valueCreationPoint = z
   .object({
     periodEnd: isoDate,
+    /** The currency the company reports it in; left out where it is the book's. */
+    currency: z.string().optional(),
     revenueLtm: decimalString.nullable(),
     ebitdaLtm: decimalString.nullable(),
     ev: decimalString.nullable(),
@@ -3670,8 +3898,8 @@ export const valueCreationDrivers = z
   .strict();
 
 /**
- * The company's EBITDA bridge from the entry snapshot to the current quarter, in the company's
- * own money (docs/08 section 8): the three drivers sum to `total`, which is equityCurrent less
+ * The company's EBITDA bridge from the entry snapshot to the current quarter, in the currency the
+ * company reports both in (docs/08 section 8): the three drivers sum to `total`, which is equityCurrent less
  * equityAtEntry. Shares are null when the total is zero; the revenue and margin parts of EBITDA
  * growth are null unless both quarters carry a positive revenue.
  */
@@ -3691,14 +3919,16 @@ export type ValueCreationBridge = z.infer<typeof valueCreationBridge>;
  * Our own gain by driver (docs/08 section 8): our share of each company driver at our entry
  * stake, and `other`, the gain less those three shares: what the company's equity value change
  * at our stake does not explain (our mark against the company's value, fees, the timing of
- * flows, follow-on investments and realizations). The four parts sum to the gain exactly;
- * revenue and margin open EBITDA growth.
+ * flows, follow-on investments and realizations). A position in another currency than the row has a
+ * fifth, `exchangeRate`: what the exchange rate did (rule 19.7), left out of every other. The parts
+ * sum to the gain exactly; revenue and margin open EBITDA growth.
  */
 export const gainByDriver = valueCreationDrivers
   .extend({
     other: decimalString,
     revenueGrowth: decimalString.nullable(),
     marginChange: decimalString.nullable(),
+    exchangeRate: decimalString.optional(),
   })
   .strict();
 export type GainByDriver = z.infer<typeof gainByDriver>;
@@ -3712,8 +3942,9 @@ export type ValueCreationStatus = z.infer<typeof valueCreationStatus>;
 
 /**
  * One equity or continuation vehicle position in the value creation views. The company side
- * (entry, current, growth, bridge) is in the company's money; the rest is ours (invested, NAV,
- * distributions, MOIC, IRR, gain). A figure that is not calculable is null, never 0, and
+ * (entry, current, growth, bridge) is in the currency the company reports in; the rest is ours
+ * (invested, NAV, distributions, MOIC, IRR, gain), in the book's currency in the view of every
+ * position and in the position's own on its page (docs/08 rule 19.2). A figure that is not calculable is null, never 0, and
  * `notCalculable` and `gainNotCalculable` say why the bridge or the gain split is missing. The
  * row carries what a filter reads (vehicle, sponsor, sector, deal type, entry year, status) and
  * what the roll-up of @pb/calc reads (`flows` among them), so a page can roll a filtered set up
@@ -3770,13 +4001,19 @@ export const valueCreationPosition = z
     grossMoic: decimalString.nullable(),
     grossIrr: decimalString.nullable(),
     irrFlag,
-    /** Growth in our mark: (NAV + distributions) / invested - 1, the gross MOIC less one. */
+    /**
+     * Growth in our mark: (NAV + distributions) / invested - 1, the gross MOIC less one. In the
+     * position's own currency whatever the row is in: it is set against what the company did, and
+     * the exchange rate is none of that (docs/08 rule 19.7).
+     */
     valuationGrowth: decimalString.nullable(),
     /** valuationGrowth less the company's EBITDA growth: positive when our mark ran ahead of earnings. */
     valuationGrowthGap: decimalString.nullable(),
     /**
      * Our entry stake: invested capital over the company's equity value at entry. Null without
-     * an entry snapshot or invested capital, or when that equity value is not positive.
+     * an entry snapshot or invested capital, or when that equity value is not positive; and for a
+     * company that reports in another currency than the position's, without an exchange rate of the
+     * day of that snapshot.
      */
     stake: decimalString.nullable(),
     /** Our gain: NAV + distributions - invested. */
@@ -3794,6 +4031,21 @@ export const valueCreationPosition = z
     entryMultipleBand: z.string(),
     /** The key of the position's cohort in cohorts.byEntryLeverage. */
     entryLeverageBand: z.string(),
+    /** Of a position that is kept in another currency than the one of our figures here. */
+    converted: converted.optional(),
+    /**
+     * Which of its figures are known in its own currency and open here, as the roll-up of @pb/calc
+     * reads them (`converted.open` says it to a reader); left out where none is.
+     */
+    openInCurrency: z
+      .object({
+        value: z.boolean(),
+        paidIn: z.boolean(),
+        received: z.boolean(),
+        irr: z.boolean(),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 export type ValueCreationPosition = z.infer<typeof valueCreationPosition>;
@@ -3822,9 +4074,9 @@ export type EntryCohort = z.infer<typeof entryCohort>;
 
 /**
  * Value creation over every equity and continuation vehicle position the caller can see (M13,
- * M20). `portfolio` sums our gain by driver over the positions it can be split for, so the four
- * parts (the three drivers and `other`) sum to `portfolio.gain` and invested + gain =
- * totalValue; the positions it cannot be split for are counted by reason. `portfolio` and
+ * M20). `portfolio` sums our gain by driver over the positions it can be split for, so its parts
+ * sum to `portfolio.gain` and invested + gain = totalValue; the positions it cannot be split for
+ * are counted by reason. `portfolio` and
  * `cohorts` are valueCreationRollup of @pb/calc over `positions`, so a page that filters the
  * positions rolls the rest up by the same rule. `leftOut` counts the visible positions of the
  * deal types these views do not cover (private credit, primary funds).
@@ -3932,6 +4184,8 @@ export const investmentValueCreation = z
     asOf: isoDate,
     investmentId: uuid,
     dealType: z.string(),
+    /** The position's own currency, which our figures here are in; left out where it is the book's. */
+    currency: z.string().optional(),
     position: valueCreationPosition.nullable(),
     series: z.array(valueCreationSeriesPoint),
     calcVersion: z.string(),

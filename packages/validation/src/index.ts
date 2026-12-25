@@ -21,6 +21,7 @@ export * from './holdings/read.js';
 export * from './holdings/workbook.js';
 export * from './holdings/table.js';
 export * from './book/kinds.js';
+export * from './book/client-sheets.js';
 export * from './book/value-kinds.js';
 export * from './book/security-terms.js';
 export {
@@ -41,6 +42,7 @@ export * from './book/grids.js';
 export { typedAnswer } from './book/answer.js';
 export type { TypedAnswer } from './book/answer.js';
 export { BOOK_ANSWERS, answerTo, scaleOf } from './book/questions.js';
+export { isFundLike } from './book/contents.js';
 export type { BookAnswer, BookQuestion } from './book/questions.js';
 export { pageOfPlace, pageOfRow } from './book/places.js';
 export { askedOfList } from './book/terms.js';

@@ -2,7 +2,8 @@ import type { Principal } from '@pb/adapters';
 import type { DiligenceTemplates, IntakeFile, UnderwritingRevenueBounds } from '@pb/contracts';
 import type { Tx } from '@pb/db';
 import type { SettlementRule } from '@pb/workflows';
-import type { NamedKind } from '../audit/records.js';
+import { forTheTrail } from '../audit/records.js';
+import type { Change, NamedKind } from '../audit/records.js';
 import { ProblemError } from '../common/problem.js';
 import { systemStep } from '../common/system-step.js';
 import type { AuditEntry, AuditWriter } from '../db/db.service.js';
@@ -176,17 +177,19 @@ export class Work {
     entity: NamedKind,
     id: string,
     facts: readonly NewFact[],
-    along: Readonly<Record<string, unknown>> = {},
+    along: Readonly<Record<string, Change>> = {},
   ): void {
-    const byRow = new Map<ApprovedRow, Record<string, unknown>>();
+    const byRow = new Map<ApprovedRow, Record<string, Change>>();
     for (const { write, row } of facts) {
       const details = byRow.get(row) ?? {};
       details[write.field] = { before: write.before, after: write.after };
       byRow.set(row, details);
     }
     const last = facts.at(-1)?.row;
-    for (const [row, details] of byRow)
-      this.event(action, entity, id, row, row === last ? { ...details, ...along } : details);
+    for (const [row, details] of byRow) {
+      const told = row === last ? { ...details, ...along } : details;
+      this.event(action, entity, id, row, forTheTrail(entity, told));
+    }
   }
 
   /** For what is written by a part of the app that has its own events: they join the others, with the reason. */
@@ -221,6 +224,8 @@ function dependsOn(entity: Entity): Entity[] {
       return [entity.position];
     case 'contact':
       return [entity.sponsor];
+    case 'client_record':
+      return named(entity.client);
     case 'deal':
       return named(entity.sponsor, entity.fund, entity.previousFund);
     case 'security_class':

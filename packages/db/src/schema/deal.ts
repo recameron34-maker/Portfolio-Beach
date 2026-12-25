@@ -10,7 +10,7 @@ import {
   timestamp,
   uuid,
 } from 'drizzle-orm/pg-core';
-import { bytea, standardColumns } from './columns.js';
+import { bytea, standardColumns, takenOut } from './columns.js';
 
 export const deal = pgSchema('deal');
 
@@ -95,6 +95,7 @@ export const opportunity = deal.table('opportunity', {
   decidedOn: date('decided_on'),
   askedAmount: money('asked_amount'),
   receivedAmount: money('received_amount'),
+  ...takenOut,
   ...standardColumns,
 });
 
@@ -108,6 +109,7 @@ export const opportunityStageHistory = deal.table('opportunity_stage_history', {
   reason: text('reason'),
   changedBy: uuid('changed_by').notNull(),
   changedAt: timestamp('changed_at', { withTimezone: true }).notNull().defaultNow(),
+  ...takenOut,
 });
 
 /** The diligence gate: tasks from config/diligence_templates.json per deal type. */
@@ -125,7 +127,8 @@ export const diligenceTask = deal.table('diligence_task', {
   evidenceDocumentId: uuid('evidence_document_id'),
   waivedReason: text('waived_reason'),
   /** Set on the task of a background check: it closes through that check alone. */
-  backgroundCheckId: uuid('background_check_id').unique(),
+  backgroundCheckId: uuid('background_check_id'),
+  ...takenOut,
   ...standardColumns,
 });
 

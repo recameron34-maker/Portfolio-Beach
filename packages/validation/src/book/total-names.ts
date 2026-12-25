@@ -26,7 +26,7 @@ const OF_WHAT = setOf(
     'programmes programs clients investors sponsors managers gps lps deals opportunities ' +
     'commitments assets names lines rows items co invest invests primaries secondaries private ' +
     'equity credit direct active current live realized unrealized realised unrealised gross net ' +
-    'value cost nav first second third fourth date',
+    'value cost nav first second third fourth date taken added',
 );
 
 const MONTH =
@@ -55,6 +55,18 @@ function isMadeOf(name: string, ...lists: readonly ReadonlySet<string>[]): boole
 
 /** Whether a name can mean nothing but all the rows: "All investments", "Overall", "Whole portfolio". */
 export const meansAll = (name: string): boolean => isMadeOf(name, ALL, OF_WHAT);
+
+/** A word for a currency that firms are called by as well. */
+const OF_FIRMS = 'sterling';
+const BESIDE_A_CURRENCY = setOf(
+  'denominated equivalent equiv exposure sleeve bucket book sum converted to into',
+);
+/** The currency that a name is, beside what the rows are: "EUR", "US dollar investments". Null for any other. */
+export function currencyAsName(name: string): string | null {
+  const beside = [ALL, OF_WHAT, BESIDE_A_CURRENCY];
+  const said = wordsOfName(name).filter((word) => !beside.some((list) => list.has(word)));
+  return said[0] === OF_FIRMS ? null : (currencyNamed(name) ?? currencyNamed(said.join(' ')));
+}
 
 /** The number of a vehicle that has no name beside it: "Fund II". */
 const NUMBER_BEHIND = /\s(?:[ivx]{1,4}|\d{1,2})$/i;

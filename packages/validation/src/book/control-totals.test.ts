@@ -7,6 +7,7 @@ import type {
   BookSheetChoice,
   BookTotalGiven,
 } from '@pb/contracts';
+import { CLIENT_SHEETS } from './client-sheets.js';
 import { ControlTotals, readTotal } from './control-totals.js';
 import type { SheetTotals, TotalLine } from './control-totals.js';
 import { drawnSheet, readSheets } from './fixtures.js';
@@ -94,6 +95,16 @@ const FLOWS = drawnSheet(
   `,
 );
 
+/** Values of one day, of which nobody knows yet what the second is in: its sign and its column differ. */
+const UNSETTLED = drawnSheet(
+  'Values',
+  `
+  Company                | Vehicle                  | As of      | NAV           | Currency
+  Example Cedar Holdings | Sample Beach Co-Invest I | 2026-06-30 | 14,000,000    | USD
+  Example Birch Group    | Sample Beach Co-Invest I | 2026-06-30 | EUR 5,000,000 | USD
+  `,
+);
+
 /** One investment on two days, and on the later one in three rows: the record holds each figure once. */
 const TWICE = drawnSheet(
   'Holdings',
@@ -127,6 +138,25 @@ describe('the control totals of a file', () => {
       '  paidIn USD: 27710000.00',
       '  paidIn EUR: 4000000.00',
       '  value USD: 31750000.00',
+    ]);
+  });
+
+  it('adds up what clients may commit in the currency their sheet has for it', () => {
+    const { columns = [] } = CLIENT_SHEETS.find(({ name }) => name === 'Interest') ?? {};
+    const headings = columns.map(({ label }) => label).join(' | ');
+    const interest = drawnSheet(
+      'Interest',
+      `
+      ${headings}
+      Example Pension Plan | Sample Beach III | First talk | 30,000,000 | USD
+      Sample Endowment     | Sample Beach III | First talk | 10,000,000 | EUR
+      `,
+    );
+    expect(lines(totalsOf(interest).of())).toEqual([
+      'Interest',
+      '  rows: 2',
+      '  likelyAmount USD: 30000000.00',
+      '  likelyAmount EUR: 10000000.00',
     ]);
   });
 
@@ -275,6 +305,15 @@ describe('the control totals of a file', () => {
     ]);
   });
 
+  it('adds an amount to no currency while it is not settled which it is in', () => {
+    expect(lines(totalsOf(UNSETTLED).of())).toEqual([
+      'Values',
+      '  rows: 2 (new 1, problem 1) in the book 1',
+      '  value USD: 14000000.00',
+      '  value none: 5000000.00 in the book 0.00',
+    ]);
+  });
+
   it('counts a row left out whose amounts are not kept, and says they are in no sum', () => {
     const { sheets, rows } = readSheets(VALUES, [{ sheet: 'Values', use: true, leaveOut: [3] }]);
     const kept = sheets.map((sheet) => ({
@@ -330,12 +369,13 @@ describe('the control totals of a file', () => {
   });
 
   it('says what the payments of a sheet are, when all of them are of one type', () => {
+    // Of another company than the payments beside it: a payment on two sheets is read once.
     const calls = drawnSheet(
       'Calls',
       `
-      Company                | Vehicle                  | Date       | Type         | Amount     | Currency
-      Example Cedar Holdings | Sample Beach Co-Invest I | 2021-03-15 | Contribution | 10,000,000 | USD
-      Example Cedar Holdings | Sample Beach Co-Invest I | 2024-05-02 | Contribution | 2,000,000  | USD
+      Company             | Vehicle                  | Date       | Type         | Amount     | Currency
+      Example Birch Group | Sample Beach Co-Invest I | 2021-03-15 | Contribution | 10,000,000 | USD
+      Example Birch Group | Sample Beach Co-Invest I | 2024-05-02 | Contribution | 2,000,000  | USD
       `,
     );
     const totals = totalsOf([calls, FLOWS, HOLDINGS]).of();
@@ -635,6 +675,13 @@ describe('what could explain a difference', () => {
           ...(to === undefined ? [] : [`to ${to}`]),
         ].join(' '),
       );
+
+  it('is a row whose currency is not settled, for a total in one it could be in', () => {
+    const value = { sheet: 'Values', measure: 'value', currency: 'USD' };
+    const totals = totalsOf(UNSETTLED);
+    expect(why(totals, { ...value, given: '19,000,000' })).toEqual(['problem rows 3']);
+    expect(why(totals, { ...value, given: '18,000,000' })).toEqual([]);
+  });
 
   it('is nothing where they agree', () => {
     expect(why(totalsOf(HOLDINGS), paidIn('27,710,000'))).toEqual([]);

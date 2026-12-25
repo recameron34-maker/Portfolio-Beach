@@ -46,7 +46,7 @@ describe('the navigation of the private portal', () => {
     const focus = focusOf(SEATS[seat]);
     if (focus === null) throw new Error(`${seat} has a focus`);
     const nav = navFor(focus);
-    const everyLink = [...nav.focus, ...nav.more, ...nav.data];
+    const everyLink = [...nav.focus, ...nav.more, ...nav.data, ...nav.seldom];
     const tabs = [ADMIN_TABS, ANALYTICS_TABS, CAPITAL_TABS, DOCUMENTS_TABS].flatMap((row) =>
       tabsFor(row, focus),
     );
@@ -59,11 +59,39 @@ describe('the navigation of the private portal', () => {
     expect(paths(everyLink).sort()).toEqual(paths(kept).sort());
   });
 
+  it('has what is used every day in sight, in one place for every seat', () => {
+    for (const roles of Object.values(SEATS)) {
+      const nav = navFor(focusOf(roles));
+      // No name over it: the pages of the day stand first, whoever signed in.
+      expect(nav.area).toBeNull();
+      expect(paths(nav.focus).slice(0, 3)).toEqual(['/', '/work', '/schedule']);
+      expect(nav.more).toEqual([]);
+      expect(paths(nav.data)).toEqual(['/data/add', '/data/records', '/data/missing']);
+      expect(paths(nav.seldom)).toEqual([
+        '/data/health',
+        '/data/dictionary',
+        '/data/taxonomy',
+        '/data/exceptions',
+        '/assistants',
+        '/admin/flags',
+      ]);
+    }
+    // The areas stand in the order of the seat.
+    expect(paths(navFor(focusOf(SEATS.owner)).focus).slice(3)).toEqual([
+      '/portfolio',
+      '/analytics',
+      '/capital-activity',
+      '/valuations',
+      '/documents',
+      '/reporting',
+      '/pipeline',
+      '/sponsors',
+    ]);
+  });
+
   it('opens Admin on the audit trail', () => {
     const nav = navFor(focusOf(SEATS.owner));
-    expect([...nav.focus, ...nav.more].find((link) => link.label === 'Admin')?.href).toBe(
-      '/admin/audit',
-    );
+    expect(nav.seldom.find((link) => link.label === 'Admin')?.href).toBe('/admin/audit');
     expect(paths(tabsFor(ADMIN_TABS, null))).toEqual([
       '/admin/audit',
       '/data/health',

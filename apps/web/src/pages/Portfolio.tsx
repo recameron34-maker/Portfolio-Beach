@@ -1,30 +1,41 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { ToggleButton } from '@fluentui/react-components';
 import { TextDensity16Regular } from '@fluentui/react-icons';
 import { AgGridReact } from 'ag-grid-react';
-import type { ColDef, GridApi, ICellRendererParams, IRowNode } from 'ag-grid-community';
+import type {
+  ColDef,
+  GridApi,
+  ICellRendererParams,
+  IRowNode,
+  ValueGetterParams,
+} from 'ag-grid-community';
+import { KEPT_IN_COLUMN } from '@pb/contracts';
 import type { InvestmentPage, InvestmentSummary } from '@pb/contracts';
 import { PORTFOLIO_TABS } from '../app/nav.js';
 import { investmentsPage, investmentsQuery, LIST_LIMIT } from '../app/queries.js';
 import { derived, tokens } from '../app/theme.js';
+import { useDrawnScale } from '../components/charts/useWidth.js';
 import { FilterField, FoldedFilters } from '../components/FilterFields.js';
 import { ListBar } from '../components/ListBar.js';
 import { ListSearch } from '../components/ListSearch.js';
+import { LogoContext } from '../components/record-logos.js';
+import { InvestmentLogo } from '../components/RecordLogo.js';
 import { Badge, Card, EmptyState, ErrorState, PageHeader, TabNav } from '../components/ui.js';
 import { gridThemes } from '../lib/grid.js';
-import { irrFlagHint } from '../lib/labels.js';
+import { anyConverted, BOOK_CURRENCY, currencyName } from '../lib/currency-words.js';
 import { useListAddress } from '../lib/list-address.js';
 import { useNarrowScreen } from '../lib/media.js';
 import { everyPage } from '../lib/pages.js';
-import { tableFile } from '../lib/table-file.js';
+import { keptInCurrency, tableFile } from '../lib/table-file.js';
 import {
   entryDay,
   irrBasis,
   navBasis,
   NO_INVESTMENT_DATE,
+  noIrrReason,
   openReasons,
   paidInBasis,
   paymentsBasis,
@@ -51,7 +62,7 @@ import {
   optionsOf,
   orderOf,
   PLACES,
-  POSITION_LIST,
+  positionList,
   positionsUnder,
   STATUSES,
   underPlaces,
@@ -108,6 +119,17 @@ const amountBasis =
   (row: InvestmentSummary): string | null =>
     openReasons(row)[of] ?? basis(row, [row.invested, row.distributions]);
 
+/** The columns' widths are the design's: they grow with the words that stand in them. */
+const asWideAs = (
+  scale: number,
+  columns: ColDef<InvestmentSummary>[],
+): ColDef<InvestmentSummary>[] =>
+  columns.map((column) => ({
+    ...column,
+    ...(column.width === undefined ? {} : { width: Math.round(column.width * scale) }),
+    ...(column.minWidth === undefined ? {} : { minWidth: Math.round(column.minWidth * scale) }),
+  }));
+
 /** A column under the heading and the name the list is put in order by it with. */
 const column = (
   order: PositionOrder,
@@ -122,21 +144,28 @@ const column = (
  * Identity first and pinned, then the figures, then the state, then the details, in the order a
  * row is read. Long names clip with their whole text in a tooltip. On a phone only the number
  * stays pinned and the company is narrower, so the first figure column fits whole beside it.
+ * Where a position is kept in another currency than the book's, a column after the figures says
+ * which one each has: every amount is in the book's all the same (docs/08 rule 19.2).
  */
 // eslint-disable-next-line react-refresh/only-export-components -- its own test reads the columns
-export const columnsFor = (narrow: boolean): ColDef<InvestmentSummary>[] => [
+export const columnsFor = (
+  narrow: boolean,
+  mixed = false,
+  logos = false,
+): ColDef<InvestmentSummary>[] => [
   column('number', { field: 'investmentNumber', width: 88, pinned: 'left' }),
   // A pinned column keeps its width (the grid flexes only the unpinned ones).
   column('company', {
     field: 'companyName',
     pinned: narrow ? null : 'left',
-    width: narrow ? 150 : 220,
+    width: narrow ? 150 : logos ? 284 : 220,
     minWidth: narrow ? 140 : 200,
     tooltipField: 'companyName',
     // On a phone the name wraps to a second line rather than end in an ellipsis: it is the column
     // that says which position a row is.
     wrapText: narrow,
     autoHeight: narrow,
+    ...(logos && !narrow ? { cellRenderer: CompanyCell } : {}),
   }),
   column('invested', {
     field: 'invested',
@@ -175,9 +204,21 @@ export const columnsFor = (narrow: boolean): ColDef<InvestmentSummary>[] => [
       'pb-cell-nm': (p) => p.data?.irrFlag === 'short_period' || p.data?.irrFlag === 'multiple_irr',
     },
     valueFormatter: (p) => (p.data === undefined ? MISSING : irrDisplay(p.data)),
-    tooltipValueGetter: (p) =>
-      said(p.data, (row) => irrFlagHint(row.irrFlag) ?? irrBasis(row.reported)),
+    tooltipValueGetter: (p) => said(p.data, (row) => noIrrReason(row) ?? irrBasis(row.reported)),
   }),
+  ...(mixed
+    ? [
+        {
+          colId: 'keptIn',
+          headerName: KEPT_IN_COLUMN,
+          width: 92,
+          // The address of the list knows no order by it.
+          sortable: false,
+          valueGetter: (p: ValueGetterParams<InvestmentSummary>) =>
+            p.data === undefined ? null : keptInCurrency(p.data),
+        },
+      ]
+    : []),
   column('status', { field: 'isActive', width: 96, cellRenderer: StatusCell }),
   column('vehicle', { field: 'vehicleName', flex: 1, minWidth: 170, tooltipField: 'vehicleName' }),
   column('sponsor', { field: 'sponsorName', flex: 1, minWidth: 170, tooltipField: 'sponsorName' }),
@@ -211,6 +252,16 @@ function markMoreAfter(frame: HTMLElement | null, api: GridApi<PositionsLine>): 
 
 /** How many of the filters stand in sight on a wide screen: the vehicle and the deal type. */
 const IN_SIGHT = 2;
+
+/** The company with its logo; a commitment to a fund has the logo of the fund's manager. */
+function CompanyCell({ data, value }: ICellRendererParams<InvestmentSummary, string>): ReactNode {
+  return (
+    <span className="pb-logo-cell">
+      {data === undefined ? null : <InvestmentLogo investment={data} />}
+      <span>{value}</span>
+    </span>
+  );
+}
 
 function StatusCell(p: ICellRendererParams<InvestmentSummary, boolean>): ReactNode {
   return p.value === true ? (
@@ -288,7 +339,13 @@ export function PortfolioPage(): ReactNode {
   const found = usePositions(address.q);
   const log = useActionLog();
   const narrow = useNarrowScreen();
-  const columns = useMemo(() => columnsFor(narrow), [narrow]);
+  const mixed = anyConverted(all.items);
+  const logos = useContext(LogoContext)?.hasAny === true;
+  const scale = useDrawnScale();
+  const columns = useMemo(
+    () => asWideAs(scale, columnsFor(narrow, mixed, logos)),
+    [narrow, mixed, logos, scale],
+  );
   const isEmpty = all.first?.items.length === 0;
   const start = useNoneOnRecord(POSITIONS, isEmpty);
   const { sort, group } = address;
@@ -315,7 +372,7 @@ export function PortfolioPage(): ReactNode {
         title="Portfolio"
         meta={
           all.first !== undefined
-            ? `As of ${formatDate(all.first.asOf)}.${isEmpty ? '' : ' Open a row for the one-pager.'}`
+            ? `As of ${formatDate(all.first.asOf)}.${mixed ? ` Every amount is in ${currencyName(BOOK_CURRENCY)}.` : ''}${isEmpty ? '' : ' Open a row for the one-pager.'}`
             : undefined
         }
         actions={<RecordButton kind="holding" primary onSaid={log.record} />}
@@ -385,7 +442,7 @@ export function PortfolioPage(): ReactNode {
         className="pb-grid-bar"
         file={
           left.length > 0 && all.first !== undefined
-            ? tableFile('positions', POSITION_LIST, left, {
+            ? tableFile('positions', positionList, left, {
                 ...positionsUnder(address, all.items),
                 asOf: all.first.asOf,
               })

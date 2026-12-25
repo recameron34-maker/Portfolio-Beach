@@ -25,6 +25,8 @@ import {
   StatTile,
   Subhead,
 } from '../../components/ui.js';
+import { AmountsCurrency, useAmounts } from '../../lib/amounts.js';
+import { anyConverted, BOOK_CURRENCY, inBookCurrency, keptIn } from '../../lib/currency-words.js';
 import {
   formatDate,
   formatMoic,
@@ -34,7 +36,6 @@ import {
   formatPct,
   irrDisplay,
   labelOf,
-  moneyLabel,
   plural,
 } from '../../lib/format.js';
 import { creditStatusTone } from '../../lib/labels.js';
@@ -86,6 +87,9 @@ function BookTable({ page }: { page: InvestmentPage }): ReactNode {
                   <Link to="/portfolio/$id" params={{ id: i.id }}>
                     {i.companyName}
                   </Link>
+                  {i.converted === undefined ? null : (
+                    <span className="pb-cell-sub">{keptIn(i.converted)}</span>
+                  )}
                 </td>
                 <td className="pb-col-text">{i.sponsorFundName ?? i.sponsorName}</td>
                 <td className="pb-col-text">{i.vehicleName}</td>
@@ -111,6 +115,7 @@ function BookTable({ page }: { page: InvestmentPage }): ReactNode {
 }
 
 function TermsTable({ credit }: { credit: CreditBlock }): ReactNode {
+  const { money } = useAmounts();
   const t = credit.terms;
   return (
     <KeyValueTable
@@ -129,7 +134,7 @@ function TermsTable({ credit }: { credit: CreditBlock }): ReactNode {
         { label: 'Yield to maturity', value: formatPct(t.yieldToMaturity, 2) },
         { label: 'OID', value: formatPct(t.oid, 2) },
         { label: 'Upfront fee', value: formatPct(t.upfrontFee, 2) },
-        { label: 'Commitment', value: formatMoneyM(t.commitmentAmount) },
+        { label: 'Commitment', value: money(t.commitmentAmount) },
         { label: 'Effective', value: formatDate(t.effectiveDate) },
         {
           label: 'Maturity',
@@ -173,6 +178,7 @@ function TermsTable({ credit }: { credit: CreditBlock }): ReactNode {
 }
 
 function LatestQuarter({ credit }: { credit: CreditBlock }): ReactNode {
+  const { money } = useAmounts();
   const latest = credit.quarters[credit.quarters.length - 1];
   if (latest === undefined) {
     return (
@@ -186,8 +192,8 @@ function LatestQuarter({ credit }: { credit: CreditBlock }): ReactNode {
   return (
     <>
       <div ref={balanceTiles} className="pb-tiles pb-credit-strip">
-        <StatTile label="Par" value={formatMoneyM(latest.parValue)} hint={period} />
-        <StatTile label="Fair value" value={formatMoneyM(latest.fairValue)} hint={period} />
+        <StatTile label="Par" value={money(latest.parValue)} hint={period} />
+        <StatTile label="Fair value" value={money(latest.fairValue)} hint={period} />
         <StatTile label="Current yield" value={formatPct(latest.currentYield, 2)} />
         <StatTile label="Interest coverage" value={formatMultiple(latest.interestCoverage)} />
         <StatTile
@@ -214,6 +220,7 @@ function LatestQuarter({ credit }: { credit: CreditBlock }): ReactNode {
 }
 
 function ValueSeries({ credit, company }: { credit: CreditBlock; company: string }): ReactNode {
+  const { money, label, named } = useAmounts();
   const quarters = credit.quarters;
   const last = quarters[quarters.length - 1];
   if (last === undefined) return null;
@@ -221,21 +228,22 @@ function ValueSeries({ credit, company }: { credit: CreditBlock; company: string
   return (
     <LineChart
       title="Fair value and par"
-      subtitle="Approved quarters"
+      subtitle={`Approved quarters${named}`}
       x={quarters.map((q) => formatMonthYearShort(q.periodEnd))}
       series={[
         { name: 'Fair value', values: quarters.map((q) => numberOf(q.fairValue)) },
         { name: 'Par', values: quarters.map((q) => numberOf(q.parValue)) },
       ]}
       kind="money"
-      format={moneyLabel}
+      format={label}
       baselineZero={false}
-      summary={`Fair value and par for ${company} over ${plural(quarters.length, 'quarter')}; the latest fair value is ${formatMoneyM(last.fairValue)} against par of ${formatMoneyM(last.parValue)}.`}
+      summary={`Fair value and par for ${company} over ${plural(quarters.length, 'quarter')}; the latest fair value is ${money(last.fairValue)} against par of ${money(last.parValue)}.`}
     />
   );
 }
 
 function AmortizationTable({ credit }: { credit: CreditBlock }): ReactNode {
+  const { money } = useAmounts();
   const schedule = credit.terms.amortization;
   if (schedule.length === 0) {
     return <p className="pb-meta">No scheduled amortization on record.</p>;
@@ -256,7 +264,7 @@ function AmortizationTable({ credit }: { credit: CreditBlock }): ReactNode {
           {schedule.map((a, i) => (
             <tr key={`${a.date}-${i}`}>
               <td>{formatDate(a.date)}</td>
-              <NumCell>{formatMoneyM(a.amount)}</NumCell>
+              <NumCell>{money(a.amount)}</NumCell>
             </tr>
           ))}
         </tbody>
@@ -285,13 +293,16 @@ function CreditPositionCard({ item }: { item: InvestmentSummary }): ReactNode {
   } else {
     const credit = q.data.credit;
     body = (
-      <TablesOf id={item.id} name={item.companyName}>
-        <TermsTable credit={credit} />
-        <LatestQuarter credit={credit} />
-        <ValueSeries credit={credit} company={item.companyName} />
-        <Subhead>Amortization schedule</Subhead>
-        <AmortizationTable credit={credit} />
-      </TablesOf>
+      // A loan is described in the currency it is kept in; the book above is all in one.
+      <AmountsCurrency value={item.converted?.from ?? BOOK_CURRENCY}>
+        <TablesOf id={item.id} name={item.companyName}>
+          <TermsTable credit={credit} />
+          <LatestQuarter credit={credit} />
+          <ValueSeries credit={credit} company={item.companyName} />
+          <Subhead>Amortization schedule</Subhead>
+          <AmortizationTable credit={credit} />
+        </TablesOf>
+      </AmountsCurrency>
     );
   }
   return (
@@ -326,7 +337,11 @@ export function CreditTab(): ReactNode {
     <>
       <PageContext
         heading="Credit book"
-        items={[`As of ${formatDate(q.data.asOf)}`, plural(items.length, 'position')]}
+        items={[
+          `As of ${formatDate(q.data.asOf)}`,
+          plural(items.length, 'position'),
+          ...inBookCurrency(anyConverted(items)),
+        ]}
       />
       <Card>
         {items.length === 0 ? (

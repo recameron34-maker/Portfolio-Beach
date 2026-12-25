@@ -10,7 +10,7 @@ import type {
   DealDossier,
   DealFollowUpBody,
   IcVoteBody,
-  PaperKind,
+  DealPaperKind,
   PaperPartBody,
   SplitBody,
   SplitCommandBody,
@@ -37,6 +37,8 @@ import {
   splitPolicyOf,
 } from '../pipeline/settings.js';
 import { answerSplit, loadDealSplit, sendSplit } from '../pipeline/split.js';
+import { inBookCurrency } from '../portfolio/money.js';
+import type { CurrencyDefinitions } from '../portfolio/money.js';
 import { loadAnswers, loadFollowUps, recordFollowUp } from './answers.js';
 import type { AnsweredDeal } from './answers.js';
 import {
@@ -77,7 +79,8 @@ export class DealsService {
   constructor(
     private readonly db: DbService,
     @Inject(ADAPTERS) private readonly adapters: AdapterSet,
-    @Inject(DEFINITIONS) private readonly definitions: { dealFit?: unknown; pipeline?: unknown },
+    @Inject(DEFINITIONS)
+    private readonly definitions: CurrencyDefinitions & { dealFit?: unknown; pipeline?: unknown },
     @Inject(DEAL_PAPERS) private readonly papers: DealPapersSet,
   ) {}
 
@@ -95,6 +98,7 @@ export class DealsService {
       ...this.papers,
       thresholds: fitThresholdsOf(this.definitions),
       conditionTasks: icConditionTaskConfigOf(this.definitions),
+      asked: inBookCurrency(this.definitions),
     };
   }
 
@@ -144,7 +148,15 @@ export class DealsService {
       zone: this.zone,
       deal,
       offer: await loadOffer(tx, id),
-      memory: await loadMemory(tx, deal, answers, companies, funds, asOf),
+      memory: await loadMemory(
+        tx,
+        deal,
+        answers,
+        companies,
+        funds,
+        asOf,
+        inBookCurrency(this.definitions),
+      ),
       earlierFunds: await loadEarlierFunds(tx, deal, answers, asOf),
       split: await loadDealSplit(tx, deal, splitPolicyOf(this.definitions)),
       conflicts,
@@ -320,7 +332,7 @@ export class DealsService {
     principal: Principal,
     requestId: string,
     id: string,
-    kind: PaperKind,
+    kind: DealPaperKind,
   ): Promise<DealDossier> {
     return this.say(principal, requestId, id, async (tx, audit) =>
       sendPaper(tx, audit, principal, await this.read(tx, principal, id), kind, this.rules()),
@@ -344,7 +356,7 @@ export class DealsService {
     });
   }
 
-  draft(principal: Principal, requestId: string, id: string, kind: PaperKind): Promise<KeptFile> {
+  draft(principal: Principal, requestId: string, id: string, kind: DealPaperKind): Promise<KeptFile> {
     return this.file(
       principal,
       requestId,

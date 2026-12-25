@@ -12,6 +12,8 @@ import { CoverageNote } from '../../components/CoverageNote.js';
 import { EntryCell, FigureCells } from '../../components/FigureCells.js';
 import { TableWrap } from '../../components/TableWrap.js';
 import { Badge, Card, EmptyLine, NumCell, SectionHeader, Subhead } from '../../components/ui.js';
+import { AmountsCurrency } from '../../lib/amounts.js';
+import { BOOK_CURRENCY, keptIn } from '../../lib/currency-words.js';
 import {
   formatDate,
   formatMoneyMIn,
@@ -115,7 +117,8 @@ export function MemoryCard({
           testId="earlier-positions-empty"
         />
       ) : (
-        <>
+        // Everything we hold with a manager, whatever the currency of this deal.
+        <AmountsCurrency value={BOOK_CURRENCY}>
           <TableWrap
             label="Our positions with the sponsor"
             file={tableFile(
@@ -144,7 +147,11 @@ export function MemoryCard({
                       <Link to="/portfolio/$id" params={{ id: p.id }}>
                         {p.companyName}
                       </Link>
-                      <span className="pb-cell-sub">{p.vehicleName}</span>
+                      <span className="pb-cell-sub">
+                        {[p.vehicleName, keptIn(p.converted)]
+                          .filter((part) => part !== null)
+                          .join('. ')}
+                      </span>
                     </td>
                     <EntryCell of={p} />
                     <FigureCells of={p} why={openReasons(p)} distributions={false} />
@@ -164,7 +171,7 @@ export function MemoryCard({
             </table>
           </TableWrap>
           <CoverageNote metrics={metrics} />
-        </>
+        </AmountsCurrency>
       )}
       <p className="pb-note">
         <Link to="/sponsors/$id" params={{ id: detail.sponsor.id }}>
@@ -207,8 +214,8 @@ function FundRow({ fund }: { fund: EarlierFund }): ReactNode {
       {fund.commitments.map((c) => (
         <tr key={c.id} className="pb-pipe-fund-line">
           <td colSpan={5}>
-            {c.vehicleName}: committed {formatMoneyMIn(c.amount, fund.currency)}, paid in{' '}
-            {formatMoneyMIn(c.called, fund.currency)}, TVPI {formatMoic(c.tvpi)}
+            {c.vehicleName}: committed {formatMoneyMIn(c.amount, c.currency)}, paid in{' '}
+            {formatMoneyMIn(c.called, c.currency)}, TVPI {formatMoic(c.tvpi)}
           </td>
         </tr>
       ))}

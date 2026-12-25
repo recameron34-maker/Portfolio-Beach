@@ -255,16 +255,36 @@ check('viewer: data health renders', true);
     .getByRole('table', { name: 'What the book holds' })
     .locator('tbody tr')
     .allInnerTexts();
-  const wrong = lines.flatMap(({ need, has, of }, at) =>
-    (rows[at] ?? '').includes(has === of && of > 1 ? `All ${of}` : `${has} of ${of}`) ||
-    (has === 0 && (rows[at] ?? '').includes(`None of ${of}`))
+  // What some lack has a line with its count; what all have is named in the sentence under them.
+  const lacking = lines.filter(({ has, of }) => has < of);
+  const complete = lines.filter(({ has, of }) => has === of);
+  const wrong = lacking.flatMap(({ need, has, of }, at) =>
+    (rows[at] ?? '').includes(has === 0 ? `None of ${of}` : `${has} of ${of}`)
       ? []
       : [`${need}: ${rows[at]}`],
   );
   check(
-    'what is missing: a line for each thing a position needs, with the count the API gives',
-    lines.length > 0 && rows.length === lines.length && wrong.length === 0,
-    wrong.join(' | '),
+    'what is missing: a line for each thing some positions lack, with the count the API gives',
+    lacking.length > 0 && rows.length === lacking.length && wrong.length === 0,
+    `${rows.length} lines for ${lacking.length} needs: ${wrong.join(' | ')}`,
+  );
+  const WORDS = {
+    payments: 'every payment with its date',
+    received: 'what was received',
+    entry_date: 'date of the investment',
+    quarter: 'company figures, latest quarter',
+    company: 'sector and geography of the company',
+    commitment_amount: 'commitment amount',
+    commitment_date: 'commitment date',
+  };
+  const sentence = await page.getByTestId('book-complete').innerText();
+  const unnamed = complete.filter(
+    ({ need }) => WORDS[need] === undefined || !sentence.includes(WORDS[need]),
+  );
+  check(
+    'what is missing: one sentence names everything that no position lacks',
+    complete.length > 0 && unnamed.length === 0,
+    `${unnamed.map(({ need }) => need).join(', ')} not in "${sentence}"`,
   );
   const groups = await page.locator('[data-testid^="gap-"]').count();
   // A long group has a button for the rest of its lines and the table one that takes it away;
@@ -1112,6 +1132,13 @@ function visitsFor(externalId, paths) {
       visits.push(path.replace('$id', '00000000-0000-4000-8000-0000000000f2'));
     } else if (path === '/data/records/$kind') {
       visits.push(path.replace('$kind', 'holding'));
+    } else if (path === '/data/doubles/$kind/$stays/$leaves') {
+      visits.push(
+        path
+          .replace('$kind', 'sponsor')
+          .replace('$stays', '00000000-0000-4000-8000-0000000000f3')
+          .replace('$leaves', '00000000-0000-4000-8000-0000000000f4'),
+      );
     } else {
       throw new Error(`the probe does not know how to fill ${path}`);
     }

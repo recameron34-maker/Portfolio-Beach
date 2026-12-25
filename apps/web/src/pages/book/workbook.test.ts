@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { isRelationKind, RELATION_KINDS } from '@pb/contracts';
 import type { BookKind, BookRecord } from '@pb/contracts';
 import type { FileFacts } from '@pb/report-engine';
 import {
@@ -39,9 +40,16 @@ const read = async (records: Parameters<typeof bookSheets>[0]): Promise<Workbook
 const rowsOf = async (
   records: Parameters<typeof bookSheets>[0],
 ): Promise<ReadonlyMap<BookKind, readonly (readonly string[])[]>> => {
-  const sheets = await read(records);
-  return new Map(BOOK_KIND_ORDER.map((kind, at) => [kind, sheets[at]?.rows ?? []]));
+  const sheets = new Map((await read(records)).map(({ name, rows }) => [name, rows]));
+  return new Map(
+    BOOK_KIND_ORDER.flatMap((kind) => {
+      const rows = sheets.get(BOOK_KIND_SPECS[kind].plural);
+      return rows === undefined ? [] : [[kind, rows]];
+    }),
+  );
 };
+/** The kinds of the book itself: what investor relations keeps has a workbook of its own (D40). */
+const OF_THE_BOOK = BOOK_KIND_ORDER.filter((kind) => !isRelationKind(kind));
 
 beforeEach(() => registerTaxonomyLabels(bookTaxonomy().domains.flatMap((domain) => domain.terms)));
 afterEach(clearTaxonomyLabels);
@@ -50,13 +58,37 @@ afterEach(clearTaxonomyLabels);
 const NO_COLUMN: Partial<Record<BookKind, readonly string[]>> = {
   cash_flow: ['contribution', 'distribution', 'recallable', 'fee', 'expense'],
   deal: ['note'],
+  // Asked for on the sheet of investor relations, and here once a client says one of them.
+  client: bookFieldsOf('client').flatMap(({ key }) => (key === 'client' ? [] : key)),
 };
 
 describe('the sheets of records', () => {
   it('has one sheet for each kind, in the order of the lists, under its plain name', async () => {
     expect((await read({})).map((sheet) => sheet.name)).toEqual(
-      BOOK_KIND_ORDER.map((kind) => BOOK_KIND_SPECS[kind].plural),
+      OF_THE_BOOK.map((kind) => BOOK_KIND_SPECS[kind].plural),
     );
+  });
+
+  it('has a sheet for what investor relations keeps, where something of it is on record', async () => {
+    const one = (kind: BookKind): BookRecord => ({
+      id: '00000000-0000-4000-8000-000000000001',
+      title: 'Example Pension Plan',
+      values: Object.fromEntries(bookFieldsOf(kind).map(({ key }) => [key, null])),
+      source: null,
+      updatedAt: null,
+    });
+    const rows = await rowsOf(
+      Object.fromEntries(RELATION_KINDS.map((kind) => [kind, [one(kind)]])),
+    );
+    for (const kind of RELATION_KINDS)
+      expect(rows.get(kind)?.[1], kind).toEqual(bookFieldsOf(kind).map(({ label }) => label));
+    // What a client says of itself stands behind its name, and only what one of them says.
+    const said = await rowsOf({
+      client: [
+        { ...one('client'), values: { client: 'Example Pension Plan', city: 'Springfield' } },
+      ],
+    });
+    expect(said.get('client')?.[1]).toEqual(['Client', 'City']);
   });
 
   it('says in front what the file is, and that each amount has its own currency beside it', async () => {
@@ -75,7 +107,7 @@ describe('the sheets of records', () => {
   it('opens as the one teams were given, and what came later stands behind it', async () => {
     // The sheets it has beyond the kinds of record explain them, or are for later. A list kept by
     // approvers is no part of what a whole team fills in: it stands behind the sheets it was given.
-    const given = BOOK_KIND_ORDER.filter((kind) => BOOK_KIND_SPECS[kind].readBy === undefined);
+    const given = OF_THE_BOOK.filter((kind) => BOOK_KIND_SPECS[kind].readBy === undefined);
     const kinds = new Set(given.map((kind) => BOOK_KIND_SPECS[kind].plural));
     const sent = SENT_SHEETS.filter(({ name }) => kinds.has(name));
     expect(sent).toHaveLength(given.length);
@@ -88,7 +120,7 @@ describe('the sheets of records', () => {
     // A row copied from one to the other stands under its own headings: a field added since is behind them.
     const addedTo = (kind: BookKind | undefined): string[] =>
       bookFieldsOf(kind ?? 'vehicle')
-        .filter((field) => field.added)
+        .filter(({ key, added }) => added && NO_COLUMN[kind ?? 'vehicle']?.includes(key) !== true)
         .map(({ label }) => label);
     const sheets = await read({});
     expect(sheets.slice(0, sent.length).map(({ name, rows }) => [name, ...rows])).toEqual(
@@ -158,7 +190,9 @@ describe('the workbook of everything on record', () => {
     kind: BookKind,
     values: Record<string, string | null>,
   ): Record<string, StyledCell | undefined> => {
-    const sheet = bookSheets({ [kind]: [record(values, kind)] })[BOOK_KIND_ORDER.indexOf(kind)];
+    const sheet = bookSheets({ [kind]: [record(values, kind)] }).find(
+      ({ name }) => name === BOOK_KIND_SPECS[kind].plural,
+    );
     const [, , row = []] = sheet?.rows ?? [];
     return Object.fromEntries(bookFieldsOf(kind).map(({ key }, at) => [key, row[at]]));
   };
@@ -202,6 +236,19 @@ describe('the workbook of everything on record', () => {
     expect(under('Shares outstanding')).toEqual({ t: 'text', v: MISSING });
     // Its own column, behind the ones of the workbook that was given out.
     expect(under('Day count')).toEqual({ t: 'text', v: 'Actual/365' });
+  });
+
+  it('writes an exchange rate with every digit it has', () => {
+    const sheet = bookSheets({
+      exchange_rate: [
+        record({ date: '2026-06-30', currency: 'EUR', dollars: '1.08324100' }, 'exchange_rate'),
+      ],
+    })[BOOK_KIND_ORDER.indexOf('exchange_rate')];
+    const [, headings = [], row = []] = sheet?.rows ?? [];
+    const at = headings.findIndex(
+      (cell) => cell.t === 'text' && cell.v === 'US dollars for one unit',
+    );
+    expect(row[at]).toEqual({ t: 'number', v: '1.08324100', style: 'plain' });
   });
 
   it('says that a figure or a name is missing, and leaves another gap empty', () => {

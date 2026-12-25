@@ -24,6 +24,10 @@ const TO_DATE: readonly (readonly [RegExp, string])[] = [
   [/\bquarter[- ]to[- ]date\b|\bqtd\b/i, 'the quarter to date'],
   [/\bmonth[- ]to[- ]date\b|\bmtd\b/i, 'the month to date'],
   [/\bhalf[- ]year (?:to|ended|ending|results|figures)\b/i, 'half a year'],
+  [
+    /\b(?:for|in|of) the quarter\b|\bquarterly (?:revenues?|sales|turnover|ebitda)\b/i,
+    'one quarter',
+  ],
 ];
 /** "9M 2026" */
 const SHORT = /(?:^|[\s(])(\d{1,2})m (?:fy|cy)? ?'?\d{2,4}\b/i;
@@ -77,6 +81,8 @@ function daysOfEach(table: GridTable, { columns }: Recognition): Iterable<string
 /** Figures of less than twelve months: why each is left out, and what is said when nothing else is given. */
 export interface Short {
   reason: string;
+  /** What the figures left out cover, where some of them are read; "less" where nothing says more. */
+  others?: string;
   nothingLeft: (fields: readonly string[]) => BookFinding;
 }
 

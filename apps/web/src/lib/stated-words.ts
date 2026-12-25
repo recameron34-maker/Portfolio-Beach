@@ -1,5 +1,5 @@
 import type { FundCommitmentRow, ReportedValue, StatementBeside } from '@pb/contracts';
-import { formatDate, formatMoneyM, formatPct, joinList } from './format.js';
+import { formatDate, formatMoneyM, formatMoneyMIn, formatPct, joinList } from './format.js';
 import { differs } from './value-words.js';
 
 /*
@@ -20,8 +20,8 @@ const FIGURES: Readonly<Record<Apart['figure'], string>> = {
   received: 'received',
 };
 
-function apartWords({ figure, by, onRecord, heldOn }: Apart): string {
-  const amount = formatMoneyM(by);
+function apartWords({ figure, by, onRecord, heldOn }: Apart, currency: string): string {
+  const amount = formatMoneyMIn(by, currency);
   const what = FIGURES[figure];
   if (onRecord === 'more') return `${amount} more is on record as ${what} than it states.`;
   const some = `${amount} of what it states as ${what}`;
@@ -33,11 +33,12 @@ function apartWords({ figure, by, onRecord, heldOn }: Apart): string {
 
 /**
  * What a reader who compares the two lines has to know: each difference of more than 2% and what
- * it comes from, and that our own multiple rests on stated totals where payments are missing.
+ * it comes from, and that our own multiple rests on stated totals where payments are missing. A
+ * statement is in the currency of its position, and so are these words.
  */
 export function besideWords(said: StatementBeside): string[] {
   return [
-    ...said.apart.map(apartWords),
+    ...said.apart.map((apart) => apartWords(apart, said.currency)),
     ...(said.payments === 'stated' && said.ours.multiple !== null
       ? ['The multiple of our record counts what is stated, not only the payments on record.']
       : []),
@@ -82,21 +83,22 @@ export function openBasis(
 }
 
 /** What a source states besides the figures the two lines compare; null when that is nothing. */
-export function alsoStated({ stated, ours }: StatementBeside): string | null {
+export function alsoStated({ stated, ours, currency }: StatementBeside): string | null {
+  const money = (amount: string | null): string => formatMoneyMIn(amount, currency);
   const { committed, cost, recallable, ownership, ...compared } = stated;
   const { paidIn } = compared;
   const parts = [
     ...(committed === null
       ? []
       : [
-          `a commitment of ${formatMoneyM(committed)}${
-            differs(committed, ours.committed) ? ` (${formatMoneyM(ours.committed)} on record)` : ''
+          `a commitment of ${money(committed)}${
+            differs(committed, ours.committed) ? ` (${money(ours.committed)} on record)` : ''
           }`,
         ]),
     ...(cost === null || (paidIn !== null && !differs(cost, paidIn))
       ? []
-      : [`a cost of ${formatMoneyM(cost)}`]),
-    ...(recallable === null ? [] : [`${formatMoneyM(recallable)} that may be called again`]),
+      : [`a cost of ${money(cost)}`]),
+    ...(recallable === null ? [] : [`${money(recallable)} that may be called again`]),
     ...(ownership === null ? [] : [`ownership of ${formatPct(ownership)}`]),
   ];
   const also = Object.values(compared).some((figure) => figure !== null) ? 'also ' : '';

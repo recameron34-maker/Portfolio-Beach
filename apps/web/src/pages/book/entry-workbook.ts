@@ -1,4 +1,4 @@
-import { dealStage } from '@pb/contracts';
+import { dealStage, isRelationKind } from '@pb/contracts';
 import type { Taxonomy } from '@pb/contracts';
 import {
   BOOK_KIND_ORDER,
@@ -115,7 +115,8 @@ const [READ_ME, FIELD_GUIDE, LISTS] = ENTRY_EXPLAINS;
 const placeOf = (name: string): number => LATER_SHEETS.findIndex((sheet) => sheet.name === name);
 
 function sheetsOfRecords(): Sheet[] {
-  const kinds = BOOK_KIND_ORDER.map((kind): Sheet => {
+  // The people, requests and terms of the clients have a workbook of their own (decision 0041 D40).
+  const kinds = BOOK_KIND_ORDER.filter((kind) => !isRelationKind(kind)).map((kind): Sheet => {
     const fields = fieldsGiven(kind, []);
     const { plural: name, readBy } = BOOK_KIND_SPECS[kind];
     return {

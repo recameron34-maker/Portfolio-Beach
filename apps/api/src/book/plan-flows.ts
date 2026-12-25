@@ -2,9 +2,12 @@ import { D, addDays } from '@pb/calc';
 import type { BookKind } from '@pb/contracts';
 import { bookFieldsOf } from '@pb/validation';
 import { fmtDate } from '../common/dates.js';
-import { fmtAmount, plural } from '../common/format.js';
-import { FLOW_FIELDS, LedgerSigns, asKept, isTotal, partsOf, sortOf } from './flows.js';
-import type { Part } from './flows.js';
+import { fmtAmount, fmtCount, plural } from '../common/format.js';
+import { currencyOf } from './currency.js';
+import { noteOfAnswer, READ_AS_SAID } from './answered.js';
+import type { SignQuestion } from './answered.js';
+import { FLOW_FIELDS, LedgerSigns, asKept, columnOf, isTotal, partsOf, sortOf } from './flows.js';
+import type { Part, Sort } from './flows.js';
 import { linkFigure } from './holders.js';
 import { finding, hasError, holderName, isHolder, mention, rowWords } from './model.js';
 import type { DraftRow, FlowOnRecord, FlowWrite, Facts, Holder, NAMING, Text } from './model.js';
@@ -68,6 +71,12 @@ const OTHERS = {
   received: { one: 'another amount received', many: 'other amounts received' },
   cost: { one: 'another fee or expense', many: 'other fees and expenses' },
 };
+/** What is asked once for the sheet about amounts of each sort (asked.ts). */
+const OTHER_WAY = {
+  paid: 'paidOtherWay',
+  received: 'receivedOtherWay',
+  cost: 'costOtherWay',
+} as const satisfies Record<Sort, SignQuestion>;
 const GIVEN_BACK = {
   paid: 'If the money was given back, record it as a distribution or a recallable distribution.',
   received: 'If the money was paid back, record it as a contribution.',
@@ -84,14 +93,17 @@ function oddSign(
   const what = plan.term('flow_type', type);
   const negative = D(amount).isNegative();
   const others = signs.against(row, type, amount);
+  const sort = sortOf(type);
+  const isOdd = others > 0 ? !signs.isEven(row, type) : signs.readsAsPaid(row, type, amount);
+  const answer = isOdd ? (plan.asked?.said(OTHER_WAY[sort], row) ?? null) : null;
+  if (answer !== null && readAs(plan, row, { field, type, amount }, answer)) return;
   if (others > 0) {
-    const sort = sortOf(type);
     const { one, many } = OTHERS[sort];
     finding(
       row,
       'error',
       'sign_differs',
-      `The ${what} is ${negative ? 'negative' : 'positive'}, and ${others === 1 ? `${one} of this sheet is` : `${others} ${many} of this sheet are`} ${negative ? 'positive' : 'negative'}. If it takes another row back, leave both out. ${GIVEN_BACK[sort]}`,
+      `The ${what} is ${negative ? 'negative' : 'positive'}, and ${others === 1 ? `${one} of this sheet is` : `${fmtCount(others)} ${many} of this sheet are`} ${negative ? 'positive' : 'negative'}. If it takes another row back, leave both out. ${GIVEN_BACK[sort]}`,
       field,
     );
   } else if (signs.readsAsPaid(row, type, amount))
@@ -103,6 +115,57 @@ function oddSign(
       field,
     );
 }
+
+/** Reads an amount with an odd sign as what its sheet was answered to be; false where it cannot be. */
+function readAs(
+  plan: Plan,
+  row: DraftRow,
+  { field, type, amount }: Part & { type: string },
+  answer: string,
+): boolean {
+  if (answer === 'no') return false;
+  const now = answer === 'asType' ? type : `flow_type.${answer}`;
+  const kept = unsigned(amount);
+  const to = field === 'amount' ? field : columnOf(now);
+  // The other column has an amount of its own already: which of the two counts is not answered.
+  const isTaken = to !== field && partsOf(row.values).some((part) => part.field === to);
+  if (to === null || isTaken) return false;
+  if (field === 'amount') row.values.flowType = now;
+  else row.values[field] = null;
+  row.values[to] = kept;
+  noteOfAnswer(
+    row,
+    READ_AS_SAID,
+    `From the answer given for this sheet: read as a ${plan.term('flow_type', now)}, without the sign.`,
+    to,
+  );
+  return true;
+}
+
+/** What is asked about amounts of one sort whose sign is the odd one of their sheet. */
+export function signWords(plan: Plan, question: SignQuestion, rows: readonly DraftRow[]): string {
+  const [row] = rows;
+  const sort = (Object.keys(OTHER_WAY) as Sort[]).find((one) => OTHER_WAY[one] === question);
+  const part = row === undefined ? undefined : partsOf(row.values).find(isOfSort(sort));
+  if (row === undefined || sort === undefined || part === undefined || part.type === null)
+    return '';
+  const negative = D(part.amount).isNegative();
+  const { one, many } = SORTS[sort];
+  const says = `${rows.length === 1 ? `1 ${one} is` : `${fmtCount(rows.length)} ${many} are`} ${negative ? 'negative' : 'positive'}`;
+  const others = ledgerOf(plan).signs.against(row, part.type, part.amount);
+  return others === 0
+    ? `${says}, and so are the contributions of this sheet.`
+    : `${says}, and the ${others === 1 ? 'other one' : `${fmtCount(others)} others`} of this sheet ${others === 1 ? 'is' : 'are'} ${negative ? 'positive' : 'negative'}.`;
+}
+const SORTS = {
+  paid: { one: 'contribution', many: 'contributions' },
+  received: { one: 'amount received', many: 'amounts received' },
+  cost: { one: 'fee or expense', many: 'fees and expenses' },
+};
+const isOfSort =
+  (sort: Sort | undefined) =>
+  ({ type }: Part): boolean =>
+    type !== null && sortOf(type) === sort;
 
 const WHY_NOT = {
   one_way:
@@ -288,8 +351,13 @@ function compareForm(plan: Plan, row: DraftRow, holder: Holder, date: string): v
   const moved = from !== holder;
   compareFields(
     row,
-    { date: flow.date, flowType: flow.type, amount: unsigned(flow.amount) },
-    { date, flowType: type, amount: unsigned(amount) },
+    {
+      date: flow.date,
+      flowType: flow.type,
+      amount: unsigned(flow.amount),
+      currency: flow.currency,
+    },
+    { date, flowType: type, amount: unsigned(amount), currency: row.currency },
     { from, to: holder },
   );
   const isChanged = row.changes.length > 0;
@@ -532,9 +600,15 @@ function sameMoney(plan: Plan, sheets: ReadonlyMap<string, Sheet>): Set<string> 
     const money = byMoney.get(moneyOf({ date, amount })) ?? [];
     return (
       money.find((left) => left.holder === holder) ??
-      // Paid out of one investment and into another on one day is two flows. And one that stands
-      // behind a wall is never brought up beside another investment.
-      money.find((left) => left.flow.amount === amount && !isWalled(record, left.holder))
+      // Paid out of one investment and into another on one day is two flows, and so are as many
+      // euros as dollars. And one that stands behind a wall is never brought up beside another
+      // investment.
+      money.find(
+        (left) =>
+          left.flow.amount === amount &&
+          currencyOf(plan, left.holder) === currencyOf(plan, holder) &&
+          !isWalled(record, left.holder),
+      )
     );
   };
   const asked = new Set<string>();

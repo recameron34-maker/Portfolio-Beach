@@ -31,6 +31,7 @@ import {
   voteRoundStart,
 } from '@pb/workflows';
 import type { CommitteeRule, DealAnswer, RoundDecision, StageMove, VoteTally } from '@pb/workflows';
+import { BOOK_CURRENCY } from '../../lib/currency-words.js';
 import { dayOf } from '../../lib/day.js';
 import { problem } from '../problems.js';
 import { ensureOpportunities, eventKey } from '../state.js';
@@ -256,7 +257,10 @@ export function earlierFundsOf(
       currency: fund.currency,
       isPrevious: fund.id === previousId,
       lastDecision: last.get(fund.id) ?? null,
-      commitments: (sponsor?.commitments ?? []).filter((c) => c.sponsorFundId === fund.id),
+      // The made-up book commits in its own currency alone.
+      commitments: (sponsor?.commitments ?? [])
+        .filter((c) => c.sponsorFundId === fund.id)
+        .map((c) => ({ ...c, currency: BOOK_CURRENCY })),
     })),
   };
 }

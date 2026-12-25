@@ -361,17 +361,18 @@ export class Details {
         },
       ),
     );
+    const isAlone = canOpen({ ...from, values: Object.fromEntries(values) });
+    const { unsaid, ...known } = from;
     const [paid] = others.filter(({ row }) => row.cells.currency !== undefined);
     // The one of the book is only taken for it as long as no sheet says another.
-    if (
+    const isSaid =
       paid !== undefined &&
       !cells.has('currency') &&
-      this.sheets.get(sheet)?.hasCurrency !== true
-    ) {
+      (this.sheets.get(sheet)?.hasCurrency !== true || (isAlone && unsaid !== undefined));
+    if (isSaid) {
       values.set('currency', paid.row.values.currency ?? null);
       cells.set('currency', `${paid.sheet}!${paid.row.cells.currency ?? ''}`);
     }
-    const isAlone = canOpen({ ...from, values: Object.fromEntries(values) });
     const left = isAlone
       ? [...values].flatMap(([key, value]) => (value !== null && isFigure(key) ? [key] : []))
       : [];
@@ -381,15 +382,17 @@ export class Details {
     }
     const isSettled = ({ code, field }: BookFinding): boolean =>
       (isAlone && field !== null && isFigure(field)) ||
+      (isSaid && code === 'currency_unsure') ||
       ((code === 'missing' || code === 'names_nothing') &&
         ((isAlone && (field === null || field === DAY_OF.holding)) ||
           (field !== null && (values.get(field) ?? null) !== null)));
     const findings = [...from.findings.filter((finding) => !isSettled(finding)), ...said];
     const row: BookReadRow = {
-      ...from,
+      ...known,
       values: Object.fromEntries(values),
       cells: Object.fromEntries(cells),
       findings,
+      ...(isSaid || unsaid === undefined ? {} : { unsaid }),
     };
     return { opened: { from, row, isAlone, left }, others };
   }

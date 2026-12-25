@@ -4,6 +4,7 @@ import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
 import { figuresInput, loadInvestmentsWithMetrics } from '../portfolio/loaders.js';
 import { pooledPositionMetrics } from '../portfolio/metrics.js';
+import type { BookCurrency } from '../portfolio/money.js';
 import { NOT_VISIBLE, stageOf } from '../pipeline/rows.js';
 import type { LoadedOpportunity } from '../pipeline/rows.js';
 import type { AnsweredDeal } from './answers.js';
@@ -63,14 +64,17 @@ export async function loadMemory(
   companies: NameIndex,
   funds: NameIndex,
   asOf: string,
+  asked: BookCurrency,
 ): Promise<DealMemory> {
   const deals = answers
     .filter((a) => a.deal.id !== deal.id)
     .map((a) => earlierDealOf(a, sharedWith(deal, a.deal, companies, funds)))
     .filter((d) => d.sharedBy.length > 0);
+  // In the currency of the book, as the sponsor's page has them.
   const positions = await loadInvestmentsWithMetrics(
     tx,
     asOf,
+    asked,
     eq(schema.investment.sponsorId, deal.sponsorId),
   );
   return {

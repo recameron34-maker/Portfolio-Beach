@@ -2,6 +2,8 @@ import { D, daysBetween } from '@pb/calc';
 import type { BookKind, CapitalNoticeState } from '@pb/contracts';
 import { fmtDate } from '../common/dates.js';
 import { fmtAmount } from '../common/format.js';
+import { saidOfNotice, saidToReplace } from './asked.js';
+import { currencyOf } from './currency.js';
 import { linkFigure } from './holders.js';
 import { finding, hasError, holderName, isHolder, mention } from './model.js';
 import type { DraftRow, Holder, NoticeOnRecord, NoticeWrite } from './model.js';
@@ -13,7 +15,8 @@ import { isWalled } from './record.js';
  * The capital calls and distributions a sponsor gave notice of (decision 0041, D6). A notice is
  * known by its position, its type, its two dates and its amount, and is matched with the record the
  * way a cash flow is: each once. Its form puts it right until operations have reviewed it or its
- * payment has settled it (docs/18 section 3).
+ * payment has settled it (docs/18 section 3), and so does a paper or a list that is said to replace
+ * it (D39): a call that was sent again with another amount is one call.
  */
 
 export const NOTICE_PLANNERS = {
@@ -92,17 +95,23 @@ const keyOf = ({ noticeType, issueDate, dueDate, amount }: NoticeSays): string =
 
 /**
  * A corrected file comes back with a day, an amount or the investment put right. The notice it had
- * before is still on record and no row gives it any more: the row says so, or there would be two.
+ * before is still on record and no row gives it any more: a person says whether it is that one put
+ * right, and where nobody can or did, the row says so, or there would be two.
  */
 function settleNotices(plan: Plan): void {
   const { sameFlowDays, record } = plan.input;
   const left = (holder: Holder): NoticeOnRecord[] =>
     (plan.figures.notices.get(holder.id) ?? []).filter(({ id }) => !plan.taken.has(id));
+  /** As many euros as dollars are two amounts. */
+  const moneyOf = (holder: Holder, says: NoticeSays): string =>
+    `${currencyOf(plan, holder)}|${keyOf(says)}`;
   // One that stands behind a wall is never brought up beside another investment.
   const elsewhere = new Map(
     heldBeside(plan, 'notice')
       .filter((holder) => !isWalled(record, holder))
-      .flatMap((holder) => left(holder).map((on) => [keyOf(on), { holder, on }] as const)),
+      .flatMap((holder) =>
+        left(holder).map((on) => [moneyOf(holder, on), { holder, on }] as const),
+      ),
   );
   const near = (a: string, b: string): boolean => Math.abs(daysBetween(a, b)) <= sameFlowDays;
   /** One of its facts was put right, or both its days by a few. */
@@ -117,22 +126,56 @@ function settleNotices(plan: Plan): void {
     for (const write of row.writes) {
       if (write.what !== 'notice' || write.corrects !== null) continue;
       const here = left(write.holder).find((on) => putRight(on, write));
-      const other = here === undefined ? elsewhere.get(keyOf(write)) : undefined;
+      const other = here === undefined ? elsewhere.get(moneyOf(write.holder, write)) : undefined;
       const on = here ?? other?.on;
       if (on === undefined) continue;
+      if (here !== undefined && mayBePutRight(on, write)) {
+        const said = saidOfNotice(row);
+        if (said === null)
+          plan.asked?.settle('sameNotice', row, () => {
+            saidToReplace(row);
+          });
+        const now = saidOfNotice(row);
+        if (now === 'yes') correctOnRecord(plan, row, write, on);
+        if (now !== null) continue;
+      }
       if (other !== undefined) mention(row, other.holder);
       const whose = other === undefined ? '' : `, under ${holderName(other.holder)}`;
       const known = `On record is a ${plan.term('notice_type', on.noticeType)} of ${fmtAmount(on.amount)} with the notice date ${fmtDate(on.issueDate)} and the due date ${fmtDate(on.dueDate)}${whose}`;
-      finding(
-        row,
-        'warning',
-        'same_money',
-        isPaid(on)
-          ? `${known}, and it is paid. If this is the same notice, leave this row out.`
-          : `${known}. If this is the same notice, correct that one in its form and leave this row out.`,
-      );
+      finding(row, 'warning', 'same_money', `${known}${ifItIsTheSame(on)}`);
     }
   }
+}
+
+/** Whether what a row says may take the place of what is on record, as the form of the notice may. */
+const mayBePutRight = (on: NoticeOnRecord, { amount }: NoticeSays): boolean =>
+  NOT_REVIEWED.has(on.state) && (!on.inParts || on.amount === amount);
+
+/** The row corrects the notice on record instead of adding one of its own. */
+function correctOnRecord(plan: Plan, row: DraftRow, write: NoticeWrite, on: NoticeOnRecord): void {
+  plan.taken.add(on.id);
+  row.figure = on.id;
+  row.figureIsNew = false;
+  const { noticeType, issueDate, dueDate, amount } = on;
+  const now = {
+    noticeType: write.noticeType,
+    issueDate: write.issueDate,
+    dueDate: write.dueDate,
+    amount: write.amount,
+  };
+  compareFields(row, { noticeType, issueDate, dueDate, amount }, now, {
+    from: write.holder,
+    to: write.holder,
+  });
+  row.writes.splice(row.writes.indexOf(write), 1, { ...write, corrects: on });
+}
+
+/** What to do about a notice on record that may be the same one. */
+function ifItIsTheSame(on: NoticeOnRecord): string {
+  if (isPaid(on)) return ', and it is paid. If this is the same notice, leave this row out.';
+  if (!NOT_REVIEWED.has(on.state))
+    return ', and it was reviewed. If this is the same notice, leave this row out and go on with that one on the capital activity page.';
+  return '. If this is the same notice, correct that one in its form and leave this row out.';
 }
 
 const isPaid = ({ state }: NoticeOnRecord): boolean =>
@@ -155,8 +198,13 @@ function compareForm(plan: Plan, row: DraftRow, holder: Holder, says: NoticeSays
   if (on === undefined) return;
   row.figure = on.id;
   row.figureIsNew = false;
-  const { noticeType, issueDate, dueDate, amount } = on;
-  compareFields(row, { noticeType, issueDate, dueDate, amount }, { ...says }, { from, to: holder });
+  const { noticeType, issueDate, dueDate, amount, currency } = on;
+  compareFields(
+    row,
+    { noticeType, issueDate, dueDate, amount, currency },
+    { ...says, currency: row.currency },
+    { from, to: holder },
+  );
   const changed = [...row.changes];
   plan.noteOf(row);
   if (changed.length === 0) return;

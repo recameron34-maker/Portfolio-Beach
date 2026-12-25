@@ -226,6 +226,7 @@ export const clientListFixture = (over: Partial<ClientList> = {}): ClientList =>
     {
       id: uuid(51),
       name: 'Client Alpha Pension',
+      status: null,
       reportingBases: ['gross', 'net'],
       reportingCadence: 'quarterly',
       vehicles: [

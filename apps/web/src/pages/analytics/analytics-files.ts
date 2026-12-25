@@ -7,43 +7,75 @@ import type {
   PacingVehicle,
   ValueCreationPosition,
 } from '@pb/contracts';
+import { noRateWords } from '../../lib/currency-words.js';
 import { labelOf } from '../../lib/format.js';
 import { headOfficeText, whyUnplaced } from '../../lib/head-office.js';
 import { statusWord } from '../../lib/position-file.js';
-import { irrValue } from '../../lib/table-file.js';
-import type { FileColumn } from '../../lib/table-file.js';
+import { inOneCurrency, irrValue, NOT_CALCULABLE_BECAUSE } from '../../lib/table-file.js';
+import type { FileColumn, FileColumns } from '../../lib/table-file.js';
 import { entryDay, owedOn, stillOwed } from '../../lib/value-words.js';
 import { gainReason } from './value-creation.js';
 
 /* The tables of the analytics tabs as columns (decision 0041, D31), in the words of the page. */
 
-export const CASH_YEARS: readonly FileColumn<AnalyticsSummary['flowsByYear'][number]>[] = [
+type YearOfFlows = AnalyticsSummary['flowsByYear'][number];
+
+/** Why a figure over some years is open: an exchange rate no payment of another currency has (docs/08 section 19). */
+export const yearsWaitFor = (years: readonly YearOfFlows[]): string | undefined => {
+  const missing = years.flatMap((y) => y.ratesMissing ?? []);
+  return missing.length === 0 ? undefined : noRateWords(missing);
+};
+
+/** The years, with why one of them is open: its own payments wait for a rate, or those before it. */
+export const cashYears = (years: readonly YearOfFlows[]): readonly FileColumn<YearOfFlows>[] => [
   ['Year', 'year', (y) => y.period],
   ['Contributions', 'money', (y) => y.contributions],
   ['Distributions', 'money', (y) => y.distributions],
   ['Net', 'money', (y) => y.net],
   ['Cumulative net', 'money', (y) => y.cumulativeNet],
+  ...(yearsWaitFor(years) === undefined
+    ? []
+    : ([
+        [NOT_CALCULABLE_BECAUSE, 'text', (y) => yearsWaitFor(years.slice(0, years.indexOf(y) + 1))],
+      ] satisfies FileColumn<YearOfFlows>[])),
 ];
 
-/** The buckets of one cut; beside a sum over some of a bucket's positions, how many it leaves out. */
-export const bucketColumns = (cut: string): readonly FileColumn<ExposureBucket>[] => [
-  [cut, 'text', (b) => b.label],
-  ['Positions', 'count', (b) => b.count],
-  ['Invested', 'money', (b) => b.invested],
-  ['Without payments on record', 'count', (b) => b.withoutPayments],
-  ['NAV', 'money', (b) => b.nav],
-  ['Without a Locked valuation', 'count', (b) => b.withoutValue],
-  ['Share of NAV', 'percent', (b) => b.navShare],
-];
+/**
+ * The buckets of one cut; beside a sum over some of a bucket's positions, how many it leaves out,
+ * and for want of what. The want of an exchange rate has a column only where there is one.
+ */
+export const bucketColumns =
+  (cut: string): FileColumns<ExposureBucket> =>
+  (buckets) => {
+    const withoutRate = (
+      heading: string,
+      of: 'withoutRate' | 'investedWithoutRate',
+    ): readonly FileColumn<ExposureBucket>[] =>
+      buckets.some((b) => b[of]) ? [[heading, 'count', (b) => b[of] ?? 0]] : [];
+    return [
+      [cut, 'text', (b) => b.label],
+      ['Positions', 'count', (b) => b.count],
+      ['Invested', 'money', (b) => b.invested],
+      ['Without payments on record', 'count', (b) => b.withoutPayments],
+      ...withoutRate('Without an exchange rate for a payment', 'investedWithoutRate'),
+      ['NAV', 'money', (b) => b.nav],
+      ['Without a Locked valuation', 'count', (b) => b.withoutValue],
+      ...withoutRate('Without an exchange rate for the value', 'withoutRate'),
+      ['Share of NAV', 'percent', (b) => b.navShare],
+    ];
+  };
 
-export const LARGEST: readonly FileColumn<AnalyticsSummary['topPositions'][number]>[] = [
-  ['Inv #', 'text', (p) => p.investmentNumber],
-  ['Company', 'text', (p) => p.companyName],
-  ['Vehicle', 'text', (p) => p.vehicleName],
-  ['NAV', 'money', (p) => p.nav],
-  ['Share of NAV', 'percent', (p) => p.navShare],
-  ['Gross MOIC', 'multiple', (p) => p.grossMoic],
-];
+export const LARGEST = inOneCurrency<AnalyticsSummary['topPositions'][number]>(
+  [
+    ['Inv #', 'text', (p) => p.investmentNumber],
+    ['Company', 'text', (p) => p.companyName],
+    ['Vehicle', 'text', (p) => p.vehicleName],
+    ['NAV', 'money', (p) => p.nav],
+    ['Share of NAV', 'percent', (p) => p.navShare],
+    ['Gross MOIC', 'multiple', (p) => p.grossMoic],
+  ],
+  (p) => p,
+);
 
 /** What a position and a pool of them have alike. */
 type Returns = Pick<InvestmentSummary, 'grossMoic' | 'grossIrr' | 'irrFlag'>;
@@ -67,8 +99,11 @@ const HEAD_OFFICE: Position = [
 export const somethingOwed = (sales: readonly Pick<InvestmentSummary, 'nav'>[]): boolean =>
   sales.some(({ nav }) => nav === null || stillOwed(nav) !== null);
 
+const ofPositions = (columns: FileColumns<InvestmentSummary>): FileColumns<InvestmentSummary> =>
+  inOneCurrency(columns, (p) => p);
+
 /** A sold position holds nothing any more: what is still owed for it stands in place of its NAV. */
-export const realizedColumns = (all: readonly InvestmentSummary[]): readonly Position[] => [
+export const REALIZED = ofPositions((all) => [
   NUMBER,
   COMPANY,
   VEHICLE,
@@ -81,9 +116,9 @@ export const realizedColumns = (all: readonly InvestmentSummary[]): readonly Pos
   ...(somethingOwed(all) ? ([['Still owed', 'money', owedOn]] as const) : []),
   MOIC,
   IRR,
-];
+]);
 
-export const CREDIT_BOOK: readonly Position[] = [
+export const CREDIT_BOOK = ofPositions([
   NUMBER,
   COMPANY,
   ['Sponsor fund', 'text', (p) => p.sponsorFundName ?? p.sponsorName],
@@ -94,9 +129,9 @@ export const CREDIT_BOOK: readonly Position[] = [
   MOIC,
   IRR,
   ['Status', 'text', (p) => statusWord(p.isActive)],
-];
+]);
 
-export const ON_THE_MAP: readonly Position[] = [
+export const ON_THE_MAP = ofPositions([
   COMPANY,
   NUMBER,
   HEAD_OFFICE,
@@ -105,8 +140,8 @@ export const ON_THE_MAP: readonly Position[] = [
   DEAL_TYPE,
   NAV,
   MOIC,
-];
-export const NOT_ON_THE_MAP: readonly Position[] = [
+]);
+export const NOT_ON_THE_MAP = ofPositions([
   COMPANY,
   NUMBER,
   HEAD_OFFICE,
@@ -115,7 +150,7 @@ export const NOT_ON_THE_MAP: readonly Position[] = [
   VEHICLE,
   DEAL_TYPE,
   NAV,
-];
+]);
 
 type PlanFigures = Omit<PacingVehicle['total'], 'plannedYears' | 'reason'>;
 /** A vintage of a vehicle's plan, or its total to date, with what the page says of it. */
@@ -159,23 +194,36 @@ export const bandColumns = (measure: string): readonly FileColumn<EntryCohort>[]
   ['Positions in EBITDA growth', 'count', (c) => c.ebitdaGrowthPositions],
 ];
 
-export const VALUE_CREATION: readonly FileColumn<ValueCreationPosition>[] = [
-  ['Inv #', 'text', (p) => p.investmentNumber],
-  ['Company', 'text', (p) => p.companyName],
-  ['Status', 'text', (p) => statusWord(p.isActive)],
-  ['Entry EV / EBITDA', 'multiple', (p) => p.entry?.evToEbitda],
-  ['Current EV / EBITDA', 'multiple', (p) => p.current?.evToEbitda],
-  ['Entry net debt / EBITDA', 'multiple', (p) => p.entry?.netDebtToEbitda],
-  ['Current net debt / EBITDA', 'multiple', (p) => p.current?.netDebtToEbitda],
-  ['EBITDA growth', 'percent', (p) => p.growth.ebitdaGrowth],
-  ['Mark growth', 'percent', (p) => p.valuationGrowth],
-  ['Entry stake', 'percent', (p) => p.stake],
-  ['Our gain', 'money', (p) => p.gain],
-  ['Gain: EBITDA growth', 'money', (p) => p.gainByDriver?.ebitdaGrowth],
-  ['Gain: multiple expansion', 'money', (p) => p.gainByDriver?.multipleExpansion],
-  ['Gain: debt paydown', 'money', (p) => p.gainByDriver?.debtPaydown],
-  ['Gain: mark and timing', 'money', (p) => p.gainByDriver?.other],
-  ['Not split because', 'text', gainReason],
-  MOIC,
-  IRR,
-];
+/** The part of the gain that an exchange rate brought has a column where a gain has one, as on the page. */
+export const VALUE_CREATION = inOneCurrency<ValueCreationPosition>(
+  (positions) => [
+    ['Inv #', 'text', (p) => p.investmentNumber],
+    ['Company', 'text', (p) => p.companyName],
+    ['Status', 'text', (p) => statusWord(p.isActive)],
+    ['Entry EV / EBITDA', 'multiple', (p) => p.entry?.evToEbitda],
+    ['Current EV / EBITDA', 'multiple', (p) => p.current?.evToEbitda],
+    ['Entry net debt / EBITDA', 'multiple', (p) => p.entry?.netDebtToEbitda],
+    ['Current net debt / EBITDA', 'multiple', (p) => p.current?.netDebtToEbitda],
+    ['EBITDA growth', 'percent', (p) => p.growth.ebitdaGrowth],
+    ['Mark growth', 'percent', (p) => p.valuationGrowth],
+    ['Entry stake', 'percent', (p) => p.stake],
+    ['Our gain', 'money', (p) => p.gain],
+    ['Gain: EBITDA growth', 'money', (p) => p.gainByDriver?.ebitdaGrowth],
+    ['Gain: multiple expansion', 'money', (p) => p.gainByDriver?.multipleExpansion],
+    ['Gain: debt paydown', 'money', (p) => p.gainByDriver?.debtPaydown],
+    ['Gain: mark and timing', 'money', (p) => p.gainByDriver?.other],
+    ...(positions.some((p) => p.gainByDriver?.exchangeRate !== undefined)
+      ? ([
+          [
+            'Gain: exchange rate',
+            'money',
+            (p) => p.gainByDriver && (p.gainByDriver.exchangeRate ?? '0'),
+          ],
+        ] satisfies FileColumn<ValueCreationPosition>[])
+      : []),
+    ['Not split because', 'text', gainReason],
+    MOIC,
+    IRR,
+  ],
+  (p) => p,
+);

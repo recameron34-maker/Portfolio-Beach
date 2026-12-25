@@ -14,10 +14,11 @@ import {
   vehicleDetail,
 } from '@pb/contracts';
 import type { BookKind, Everything, PooledMetrics } from '@pb/contracts';
-import { aboutSheet, rowsSheet } from '@pb/report-engine';
 import { BOOK_KIND_ORDER, BOOK_KIND_SPECS } from '@pb/validation';
-import { sheetNameProblem, writeTableWorkbook } from '@pb/xlsx';
-import { EVERYTHING_VERSION, SHEETS } from '../exports/everything.js';
+import { sheetNameProblem } from '@pb/xlsx';
+import { EVERYTHING_VERSION, RECORDS, SHEETS } from '../exports/everything.js';
+import { rowsOf, takeEverything, workbookOf } from './everything-kit.js';
+import type { SheetRow } from './everything-kit.js';
 import { startHarness } from './harness.js';
 import type { Harness } from './harness.js';
 
@@ -58,28 +59,18 @@ const ask = (who: string, command: Record<string, unknown> = {}) =>
 const taken = new Map<string, Everything>();
 /** The file of a person, asked for once. */
 async function fileOf(who: string): Promise<Everything> {
-  const kept = taken.get(who) ?? everything.parse((await ask(who).expect(201)).body);
+  const kept = taken.get(who) ?? (await takeEverything(h, who, AS_OF));
   taken.set(who, kept);
   return kept;
 }
 const get = async (who: string, path: string): Promise<unknown> =>
   (await h.http().get(`/api/v1${path}`).set('authorization', h.as(who)).expect(200)).body;
 
-type Row = Readonly<Record<string, string | null>>;
-/** The rows of a sheet, each value under the name of its column. */
-function rowsOf(file: Everything, name: string): Row[] {
-  const sheet = file.sheets.find((s) => s.name === name);
-  if (sheet === undefined) throw new Error(`no sheet ${name}`);
-  return sheet.lines.map((line) => {
-    expect(line).toHaveLength(sheet.columns.length);
-    return Object.fromEntries(sheet.columns.map((column, i) => [column.name, line[i] ?? null]));
-  });
-}
-const byKey = (rows: readonly Row[]): Map<string | null | undefined, Row> =>
+const byKey = (rows: readonly SheetRow[]): Map<string | null | undefined, SheetRow> =>
   new Map(rows.map((row) => [row.Key, row]));
 const text = (value: number | null): string | null => (value === null ? null : String(value));
 
-const pooledCells = (metrics: PooledMetrics): Row => ({
+const pooledCells = (metrics: PooledMetrics): SheetRow => ({
   Positions: String(metrics.count),
   Invested: metrics.invested,
   Distributions: metrics.distributions,
@@ -135,8 +126,9 @@ describe('the names of the data workbook', () => {
   it('has a sheet for each kind of record, with each of its fields that a record keeps', () => {
     /** What a row of a file or a form may say and no record keeps: a payment under its type. */
     const notKept: Partial<Record<BookKind, number>> = { cash_flow: 5 };
-    const kinds = SHEETS.slice(-BOOK_KIND_ORDER.length);
-    BOOK_KIND_ORDER.forEach((kind, i) => {
+    expect(RECORDS.toSorted()).toEqual(BOOK_KIND_ORDER.toSorted());
+    const kinds = SHEETS.slice(-RECORDS.length);
+    RECORDS.forEach((kind, i) => {
       // The key, where it came from and when it last changed stand beside the fields.
       expect(kinds[i]?.columns, kind).toHaveLength(
         BOOK_KIND_SPECS[kind].fields.length - (notKept[kind] ?? 0) + 3,
@@ -305,9 +297,9 @@ describe('what stands in the data workbook', () => {
 
   it('has every record with every value it keeps, the words of the taxonomy in the place of its codes', async () => {
     const file = await fileOf('head.one');
-    const sheets = file.sheets.slice(-BOOK_KIND_ORDER.length);
+    const sheets = file.sheets.slice(-RECORDS.length);
     let records = 0;
-    for (const [i, kind] of BOOK_KIND_ORDER.entries()) {
+    for (const [i, kind] of RECORDS.entries()) {
       const page = bookRecordList.parse(await get('head.one', `/book/records/${kind}?limit=2000`));
       expect(page.nextCursor, kind).toBeNull();
       const rows = byKey(rowsOf(file, sheets[i]?.name ?? ''));
@@ -326,9 +318,7 @@ describe('what stands in the data workbook', () => {
     });
     // A code never stands where a person reads.
     const domains = new Set(
-      BOOK_KIND_ORDER.flatMap((kind) => BOOK_KIND_SPECS[kind].fields).flatMap(
-        ({ domain }) => domain ?? [],
-      ),
+      RECORDS.flatMap((kind) => BOOK_KIND_SPECS[kind].fields).flatMap(({ domain }) => domain ?? []),
     );
     expect(domains.size).toBeGreaterThan(7);
     expect(JSON.stringify(file.sheets.map(({ lines }) => lines))).not.toMatch(
@@ -338,22 +328,6 @@ describe('what stands in the data workbook', () => {
 });
 
 describe('the data workbook as a file to take in', () => {
-  /** As the page writes it (apps/web/src/lib/everything-file.ts). */
-  const workbookOf = ({ made, sheets }: Everything): Uint8Array =>
-    writeTableWorkbook({
-      sheets: [
-        aboutSheet({ title: 'Everything', what: 'A test.', rows: 0, made }),
-        ...sheets.map(({ name, columns, lines }) =>
-          rowsSheet(name, {
-            columns: columns.map((column) => [column.name, column.kind]),
-            lines: lines.map((line) =>
-              columns.map(({ kind }, i) => ({ kind, value: line[i] ?? null })),
-            ),
-          }),
-        ),
-      ],
-    });
-
   it('gives back every record as it is, and nothing that is worked out unless somebody says what it is', async () => {
     const file = await fileOf('ops.one');
     const { sheets, rows } = bookReading.parse(
@@ -372,12 +346,12 @@ describe('the data workbook as a file to take in', () => {
     // Positions, flows with totals and the like would count twice beside the records themselves.
     expect(sheets.filter(({ use }) => use).map(({ name }) => name)).toEqual(
       file.sheets
-        .slice(-BOOK_KIND_ORDER.length)
+        .slice(-RECORDS.length)
         .filter(({ lines }) => lines.length > 0)
         .map(({ name }) => name),
     );
     // The restricted names are not theirs to read, so their file has none to give back.
-    for (const kind of BOOK_KIND_ORDER.filter((k) => BOOK_KIND_SPECS[k].readBy === undefined)) {
+    for (const kind of RECORDS.filter((k) => BOOK_KIND_SPECS[k].readBy === undefined)) {
       const { items } = bookRecordList.parse(
         await get('ops.one', `/book/records/${kind}?limit=2000`),
       );
@@ -415,14 +389,14 @@ describe('who takes it', () => {
 
   it('has the headings of the records and no row of them for a role that does not read them', async () => {
     const file = await fileOf('viewer.one');
-    const records = file.sheets.slice(-BOOK_KIND_ORDER.length);
+    const records = file.sheets.slice(-RECORDS.length);
     for (const { isRead, lines, columns } of records) {
       expect(isRead).toBe(false);
       expect(lines).toEqual([]);
       expect(columns.length).toBeGreaterThan(3);
     }
     expect(file.sheets.filter(({ isRead }) => isRead).map(({ name }) => name)).toEqual(
-      SHEETS.slice(0, -BOOK_KIND_ORDER.length).map(({ name }) => name),
+      SHEETS.slice(0, -RECORDS.length).map(({ name }) => name),
     );
   });
 

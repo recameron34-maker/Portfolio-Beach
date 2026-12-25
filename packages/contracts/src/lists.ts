@@ -156,6 +156,7 @@ export const EXPOSURE_GROUPS = [
   'vehicle',
   'sponsor',
   'vintage',
+  'currency',
 ] as const;
 /** What the positions can be put in order by; with a minus, from the largest or the last. */
 export const POSITION_ORDERS = [
@@ -452,6 +453,7 @@ export const LISTS = {
   'intake.rows': { ...ofFile('Staged rows'), filters: stagedRows },
   'file.totals': ofFile('Control totals', '/book/files/{id}'),
   'file.figures': ofFile('The book before and after', '/book/files/{id}'),
+  'file.left': ofFile('Rows to settle', '/book/files/{id}'),
   weekly_files: {
     title: 'Weekly files',
     route: '/intake/files',
@@ -532,6 +534,9 @@ export const LISTS = {
   'sponsor.offers': ofSponsor('Offers and answers', '/deals/offers'),
   'client.vehicles': ofClient('Share of each vehicle'),
   'client.commitments': ofClient('Own commitments'),
+  'client.records': ofClient('What is kept of a client'),
+  relations: { title: 'Clients and prospects', route: '/book/records' },
+  relations_due: { title: 'Due with clients', route: '/book/records' },
   'weekly.by_vehicle': ofIssue('By vehicle'),
   'weekly.movers': ofIssue('Movers'),
   'weekly.capital': ofIssue('Capital activity'),

@@ -23,12 +23,13 @@ import {
   irrDisplay,
   labelOf,
 } from '../../lib/format.js';
+import { anyConverted, inBookCurrency, keptIn } from '../../lib/currency-words.js';
 import { irrFlagHint } from '../../lib/labels.js';
 import { tableFile } from '../../lib/table-file.js';
 import { openReasons, owedOn, saleBasis, stillOwed } from '../../lib/value-words.js';
 import { AddFilesLine } from '../book/AddFilesLine.js';
 import { POSITIONS } from '../book/nothing-on-record.js';
-import { realizedColumns, somethingOwed } from './analytics-files.js';
+import { REALIZED, somethingOwed } from './analytics-files.js';
 import { REALIZED_POSITIONS } from './constants.js';
 import { balanceTiles } from '../../lib/tiles.js';
 
@@ -100,7 +101,7 @@ function RealizedTable({ page }: { page: InvestmentPage }): ReactNode {
   return (
     <TableWrap
       label="Realized positions"
-      file={tableFile('realized', realizedColumns, page.items, { asOf: page.asOf })}
+      file={tableFile('realized', REALIZED, page.items, { asOf: page.asOf })}
     >
       <table
         className={owed ? 'pb-table pb-analytics-dense' : 'pb-table'}
@@ -132,6 +133,9 @@ function RealizedTable({ page }: { page: InvestmentPage }): ReactNode {
                 <Link to="/portfolio/$id" params={{ id: i.id }}>
                   {i.companyName}
                 </Link>
+                {i.converted === undefined ? null : (
+                  <span className="pb-cell-sub">{keptIn(i.converted)}</span>
+                )}
               </td>
               <td className="pb-col-text">{i.vehicleName}</td>
               <td className="pb-col-text">{labelOf(i.dealType)}</td>
@@ -160,7 +164,11 @@ export function RealizationsTab(): ReactNode {
       {asOf === undefined ? null : (
         <PageContext
           heading="Realized positions"
-          items={[`As of ${formatDate(asOf)}`, 'Realized positions visible to you']}
+          items={[
+            `As of ${formatDate(asOf)}`,
+            'Realized positions visible to you',
+            ...inBookCurrency(anyConverted(realized.data?.items ?? [])),
+          ]}
           note="A holding period runs to the exit from the first contribution, or from the investment date where payments are not all on record, in 365-day years."
         />
       )}

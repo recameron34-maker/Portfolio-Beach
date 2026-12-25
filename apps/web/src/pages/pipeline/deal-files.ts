@@ -21,8 +21,8 @@ import { labelOf } from '../../lib/format.js';
 import { positionColumns } from '../../lib/position-file.js';
 import type { PositionLine } from '../../lib/position-file.js';
 import { humanizeState } from '../../lib/states.js';
-import { as } from '../../lib/table-file.js';
-import type { FileColumn } from '../../lib/table-file.js';
+import { as, columnsOf } from '../../lib/table-file.js';
+import type { FileColumn, FileColumns } from '../../lib/table-file.js';
 import { hashShort } from '../documents/documents.js';
 import {
   checkWords,
@@ -66,10 +66,16 @@ export const DECISIONS: readonly FileColumn<DecisionRow>[] = [
 ];
 
 /** A sum in each currency that has one: a figure where there is one currency, and else each beside its own. */
-function sumOf(amounts: OfferSummary['amounts'], of: 'asked' | 'received'): string | null {
-  if (amounts.length < 2) return amounts[0]?.[of] ?? null;
-  return amounts.flatMap((a) => (a[of] === null ? [] : [`${a.currency} ${a[of]}`])).join('; ');
+function sumsOf(sums: readonly { currency: string; amount: string | null }[]): string | null {
+  if (sums.length < 2) return sums[0]?.amount ?? null;
+  return sums
+    .flatMap(({ currency, amount }) => (amount === null ? [] : [`${currency} ${amount}`]))
+    .join('; ');
 }
+const sumOf = (amounts: OfferSummary['amounts'], of: 'asked' | 'received'): string | null =>
+  sumsOf(amounts.map((a) => ({ currency: a.currency, amount: a[of] })));
+const currenciesOf = (sums: readonly { currency: string }[]): string =>
+  sums.map(({ currency }) => currency).join('; ');
 
 export const OFFERS_BY_SPONSOR: readonly FileColumn<OfferLog['sponsors'][number]>[] = [
   ['Sponsor', 'text', ({ sponsor }) => sponsor.name],
@@ -80,7 +86,7 @@ export const OFFERS_BY_SPONSOR: readonly FileColumn<OfferLog['sponsors'][number]
   ['Median days to answer', 'number', ({ summary }) => summary.medianDays],
   ['We asked for', 'money', ({ summary }) => sumOf(summary.amounts, 'asked')],
   ['We received', 'money', ({ summary }) => sumOf(summary.amounts, 'received')],
-  ['Currency', 'text', ({ summary }) => summary.amounts.map((a) => a.currency).join('; ')],
+  ['Currency', 'text', ({ summary }) => currenciesOf(summary.amounts)],
   ['Taken without what we received', 'count', ({ summary }) => summary.takenWithoutAmount],
 ];
 
@@ -108,8 +114,8 @@ export const comingBackColumns = (withSponsor: boolean): readonly FileColumn<Com
   ...(withSponsor ? [['Sponsor', 'text', (r: ComingBackRow) => r.sponsor.name] as const] : []),
   ['Share invested', 'percent', (r) => r.investedShare],
   ['Share as of', 'day', (r) => r.investedAsOf],
-  ['Our commitment', 'money', (r) => r.ourCommitment],
-  ['Currency', 'text', (r) => r.currency],
+  ['Our commitment', 'money', (r) => sumsOf(r.ourCommitments)],
+  ['Currency', 'text', (r) => currenciesOf(r.ourCommitments)],
   ['Decided last time', 'text', (r) => lastDecisionWords(r.lastDecision, r.decidedBy)],
   ['What they wanted to see', 'text', (r) => wantedWords(r.wantedToSee, r.lastDecision)],
   ['The next deal', 'text', (r) => r.nextDeal?.name],
@@ -146,25 +152,23 @@ export const EARLIER_DEALS: readonly FileColumn<EarlierDeal>[] = [
 ];
 
 /** The columns every table of positions has, begun with the company, under which the total stands. */
-export const SPONSOR_POSITIONS: readonly FileColumn<PositionLine>[] = [
+export const SPONSOR_POSITIONS: FileColumns<PositionLine> = (...table) => [
   ['Company', 'text', ({ of }) => of?.companyName ?? 'Together'],
-  ...positionColumns(['Vehicle'], { distributed: false }).filter(
+  ...columnsOf(positionColumns(['Vehicle'], { distributed: false }), ...table).filter(
     ([heading]) => heading !== 'Company' && heading !== 'Inv #',
   ),
   ['Inv #', 'text', ({ of }) => of?.investmentNumber],
 ];
 
-/** What we have in a fund, commitment by commitment, each figure in full. */
-function inFund({ commitments, currency }: EarlierFund): string {
-  const amount = (value: string | null): string =>
-    value === null ? 'not on record' : `${currency} ${value}`;
-  return commitments
-    .map(
-      (c) =>
-        `${c.vehicleName}: committed ${amount(c.amount)}, paid in ${amount(c.called)}, TVPI ${c.tvpi ?? 'not calculable'}`,
-    )
+/** What we have in a fund, commitment by commitment, each figure in full and in its own currency. */
+const inFund = ({ commitments }: EarlierFund): string =>
+  commitments
+    .map(({ vehicleName, currency, amount, called, tvpi }) => {
+      const said = (value: string | null): string =>
+        value === null ? 'not on record' : `${currency} ${value}`;
+      return `${vehicleName}: committed ${said(amount)}, paid in ${said(called)}, TVPI ${tvpi ?? 'not calculable'}`;
+    })
     .join('; ');
-}
 
 export const EARLIER_FUNDS: readonly FileColumn<EarlierFund>[] = [
   ['Fund', 'text', (f) => f.name],

@@ -1,4 +1,4 @@
-import { currencyNamed } from './currencies.js';
+import { currencyNamed, currencyOfCell } from './currencies.js';
 import { headingKey, namesTwo, readHeading } from './headings.js';
 import type { Unit } from './values.js';
 
@@ -31,12 +31,19 @@ const AROUND_UNIT = new Set([
   ...headingKey(
     'all amounts figures values numbers are is unless otherwise noted stated indicated specified except ' +
       'per share data shown expressed presented reported reporting functional rounded nearest currency ' +
-      'unaudited currencies note notes as units unit local base total totals dollar omitted multiply multiplied times',
+      'unaudited currencies note notes as units unit local base total totals dollar omitted multiply multiplied times ' +
+      'equivalent version report',
   ).split(' '),
   ...'the to in of and or'.split(' '),
 ]);
 /** Where a unit ends and what it does not hold for begins: "USD in thousands except per share data". */
 const EXCEPTIONS = /\b(?:except|excluding|unless|other than)\b/i;
+/** What lets some of the rows be in another currency: "USD 000s unless noted" (decision 0041, D51). */
+const ALLOWS_ANOTHER = /\b(?:unless|except (?:where|when|as|if))\b/i;
+export const allowsAnother = (text: string): boolean => ALLOWS_ANOTHER.test(text);
+/** The currency of each of some funds beside a unit: "millions of each fund's currency". */
+const WHOSE_CURRENCY =
+  /\b(?:of|in) (?:each|every|the|its|their) (?:[\p{L}'\u2019]+ ){0,3}currenc(?:y|ies)\b/iu;
 /** "Rounded to the nearest thousand" says how exact the amounts are, and not what they are written in. */
 const ROUNDED = /\bnearest\b/i;
 /** Units amounts are hardly ever written in, and that the reader does not apply. */
@@ -44,6 +51,9 @@ const ODD_UNIT = /\b(?:tens?|hundreds?) of (?:thousands|millions)\b|\bhundreds\b
 /** What says that amounts are in several currencies, or in one that it does not name. A fund can be called so. */
 export const NO_ONE_CURRENCY =
   /\b(?:local|own|original|native|respective|various|different|several|multiple|mixed|foreign|transaction|investment|deal|fund|reporting|base|functional|home) (?:currency|currencies|ccy)\b(?! (?:bond|credit|debt|emerging|fund|income))|\bcurrency of (?:the|each|every)\b/i;
+/** Of those words, the ones that leave each amount in the currency of what it is about, and not in the report's. */
+export const EACH_IN_ITS_OWN =
+  /\b(?:local|own|original|native|respective|various|different|several|multiple|mixed|transaction|investment|deal)\b|\bcurrency of (?:each|every)\b|\b(?:each|every|its|their) (?:[\p{L}'\u2019]+ ){0,3}currenc(?:y|ies)\b/iu;
 /** A rate between two currencies, which is what no amount is in. */
 export const OF_A_RATE =
   /\b(?:fx|exchange|conversion|translation|spot) rates?\b|\brates? of exchange\b/i;
@@ -74,7 +84,9 @@ const isAroundUnit = (core: string): boolean =>
 export function measureOf(phrase: string): Measure | null {
   const text = unmarked(phrase.split(EXCEPTIONS)[0] ?? '', ' .,;:');
   const isOdd = ODD_UNIT.test(text);
-  const { unit, currency, core, flags } = readHeading(text.replace(ODD_UNIT, ' '));
+  const { unit, currency, core, flags } = readHeading(
+    text.replace(ODD_UNIT, ' ').replace(WHOSE_CURRENCY, ' in local currency'),
+  );
   // "USD / EUR" and "local currency" are both of no one currency.
   const isOpen =
     currency === null && flags.has('local') && (/\bcurrenc/i.test(text) || NAMES_MONEY.test(text));
@@ -86,6 +98,14 @@ export function measureOf(phrase: string): Measure | null {
     oddUnit: isOdd ? text : null,
     noCurrency: isOpen ? text : null,
   };
+}
+
+/** What a cell says that gives a currency, alone or with the unit of the amounts: "EUR", "EUR m"; null for any other. */
+export function measureOfCell(text: string): Measure | null {
+  const named = currencyOfCell(text);
+  if (named !== null) return { ...NO_MEASURE, currency: named };
+  const said = measureOf(text);
+  return (said?.currency ?? null) === null ? null : said;
 }
 
 const BRACKETED = /[([]([^()[\]]*)[)\]]/g;
@@ -104,23 +124,32 @@ function sidesOf(part: string): string[] {
 
 /** Where a sentence ends and another begins: "USD in thousands. Source: ledger.xlsx", and not "U.S. Dollars". */
 export const SENTENCE_END = /(?<=[\p{L}\d)]{3}|\s(?:m|mm|k|bn|mn))[.!?]\s+(?=\p{Lu})/u;
+/** What amounts are given at, behind the currency they are in: "in EUR at closing rates", "in USD at cost". */
+export function upToValue(part: string): string {
+  const [said = '', ...rest] = part.split(/\s(?:at|using)\s/i);
+  return rest.length > 0 && /\b(?:in|to|into)\s/i.test(said) ? said : part;
+}
 /** The parts of a line, what stands in brackets first. A rate is said of no amount, with its label or without. */
 function partsOf(text: string): string[] {
   const inside = [...text.matchAll(BRACKETED)].flatMap((found) =>
     (found[1] ?? '').split(BETWEEN_PARTS_INSIDE),
   );
   return [...inside, ...text.replace(BRACKETED, ' | ').split(BETWEEN_PARTS)]
+    .map(upToValue)
     .filter((part) => !OF_A_RATE.test(part))
     .flatMap((part) => part.split(SENTENCE_END))
     .flatMap(sidesOf)
     .filter((part) => part.trim() !== '' && !isPairOfCurrencies(part));
 }
 
+/** What stands before the currency or the unit of some amounts: "in", "converted to", "converted from US dollars to". */
+const LEADS_TO_ONE = /\b(?:in|(?:converted|translated)(?: from \S+(?: \S+)?)? (?:in)?to)\s/gi;
 /** The parts of a line that could be a unit: each part, what follows an "in", and words of both in one. */
 function* phrasesOf(text: string): Generator<string> {
   for (const part of partsOf(text)) {
     yield part;
-    for (const { index } of part.matchAll(/\bin\s/gi)) yield part.slice(index + 3);
+    for (const { index, 0: lead } of part.matchAll(LEADS_TO_ONE))
+      yield part.slice(index + lead.length);
   }
   // "$000s" and "USDm" are a currency and a unit in one word, and can be nothing else.
   for (const word of text.replace(BRACKETED, ' ').split(/\s+/)) {

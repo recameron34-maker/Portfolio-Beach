@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { documentPage } from '@pb/contracts';
-import type { BookFile } from '@pb/contracts';
+import type { BookFile, OtherPaper } from '@pb/contracts';
 import { STAND_IN_FILES as FILES, standInBook } from '../src/pages/book/test-api.js';
 import { apiCall, indexDocuments, loadDataset, seriousViolations, signInAs } from './fixtures.js';
 
@@ -17,6 +17,47 @@ const NOBODY = '00000000-0000-4000-8000-00000000dead';
 /** A fund of the stand-in's book, and the same under a name that is one long word. */
 const FUND = 'Example Growth Partners III';
 const LONG_NAME = 'Example Unternehmensbeteiligungsgesellschaft';
+
+/** What a report changed in one before it, of a company under that name. */
+const CHANGED = (
+  [
+    ['revenueLtm', '148300000.00', '151900000.00'],
+    ['netDebt', null, '-60250000.00'],
+  ] as const
+).map(([field, earlier, later]) => ({
+  kind: 'quarter' as const,
+  about: `${LONG_NAME}, Jun 30, 2026`,
+  field,
+  earlier,
+  later,
+  currencies: { earlier: 'USD', later: 'USD' },
+}));
+
+/** Two more papers about the same as one: the figures decide on the first, a person on the second. */
+const OTHER_PAPERS: readonly OtherPaper[] = [
+  {
+    id: NOBODY,
+    title: `${LONG_NAME} second quarter report, corrected`,
+    addedAt: '2026-08-20T09:00:00.000Z',
+    isLater: true,
+    stands: 'replaced',
+    saidBy: null,
+    saidAt: null,
+    figures: { given: 6, again: 6, changed: 2 },
+    changes: CHANGED,
+  },
+  {
+    id: '00000000-0000-4000-8000-00000000beef',
+    title: 'Letter to investors, second quarter',
+    addedAt: '2026-08-12T09:00:00.000Z',
+    isLater: false,
+    stands: 'open',
+    saidBy: null,
+    saidAt: null,
+    figures: { given: 2, again: 1, changed: 1 },
+    changes: CHANGED.slice(0, 1),
+  },
+];
 
 /** Puts the stand-in before the API, and says who signs in to it. */
 async function openBook(
@@ -96,21 +137,32 @@ async function look(page: Page, state: string): Promise<void> {
   expect.soft(await badlySet(page), state).toEqual([]);
 }
 
-/** Whether what has the focus can be seen: no bar or heading that stays in view lies over it. */
-const isInSight = (page: Page): Promise<boolean> =>
-  page.evaluate(() => {
-    const focused = document.activeElement;
-    if (focused === null || focused === document.body) return false;
-    const { left, top, bottom } = focused.getBoundingClientRect();
+/** Whether this can be seen from top to bottom: no bar or heading that stays in view lies over it. */
+const isUncovered = (place: Locator): Promise<boolean> =>
+  place.evaluate((it) => {
+    const { left, top, bottom } = it.getBoundingClientRect();
     return [top + 2, bottom - 2].every((y) => {
       const at = document.elementFromPoint(left + 4, y);
-      return at !== null && (at.contains(focused) || focused.contains(at));
+      return at !== null && (at.contains(it) || it.contains(at));
     });
   });
 
+/** Whether what has the focus can be seen. */
+const isInSight = async (page: Page): Promise<boolean> => {
+  const focused = page.locator(':focus');
+  return (await focused.count()) === 1 && (await isUncovered(focused));
+};
+
+/** A dialog that closes gives the page behind it back to a screen reader only a moment later. */
+const dialogClosed = async (page: Page): Promise<void> => {
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.getByRole('main').waitFor();
+};
+
 for (const width of [1280, 360]) {
   test.describe(`the book at ${width} pixels wide`, () => {
-    test.use({ viewport: { width, height: width === 1280 ? 900 : 740 } });
+    const height = width === 1280 ? 900 : 740;
+    test.use({ viewport: { width, height } });
 
     test('files are chosen, read and checked @a11y', async ({ page }) => {
       test.setTimeout(180_000);
@@ -240,6 +292,114 @@ for (const width of [1280, 360]) {
       await look(page, 'a file that is not on record');
     });
 
+    test('a file is taken back: one person asks, another one approves @a11y', async ({ page }) => {
+      test.setTimeout(180_000);
+      const signIn = await openBook(page);
+      await signIn('ops.one');
+      await page.goto('/data/add');
+      await choose(page, [FILES.holdings]);
+      await page.getByRole('button', { name: `Check and add, ${FILES.holdings}` }).click();
+      await page.getByRole('button', { name: 'Add 41 rows' }).click();
+      await expect(page.getByText('41 rows added to the book')).toBeVisible();
+      await page.getByRole('button', { name: 'Take this file back' }).click();
+      const back = page.getByTestId('take-back');
+      await back.getByRole('list', { name: 'Leaves the book' }).waitFor();
+      // The section is taller than a phone's window: its heading is what has to be in sight.
+      await expect(page.locator('#take-back')).toBeFocused();
+      const heading = back.getByRole('heading', { name: 'Take this file back' });
+      expect(await isUncovered(heading)).toBe(true);
+      await look(page, 'what taking a file back would do');
+      await back.getByRole('button', { name: 'Ask to take it back' }).click();
+      const why = page.getByRole('dialog');
+      await why.getByRole('textbox').fill('The wrong file was loaded');
+      await look(page, 'the reason it is taken back for');
+      await why.getByRole('button', { name: 'Ask to take it back' }).click();
+      await expect(page.getByTestId('take-back-own')).toContainText('Somebody else decides');
+      await dialogClosed(page);
+      await look(page, 'a file that waits to be taken back');
+
+      // Whoever decides finds it on the page they start from.
+      await signIn('head.one');
+      await page.goto('/data/add');
+      const waits = page.getByTestId('take-backs-waiting');
+      await waits.waitFor();
+      await look(page, 'the files, with a request that waits');
+      await waits.getByRole('link', { name: FILES.holdings }).click();
+      await back.getByRole('button', { name: 'Approve: take the file back' }).click();
+      await expect(page.getByTestId('taken-back')).toContainText('The wrong file was loaded');
+      await expect(page.getByTestId('book-file-status')).toBeFocused();
+      expect(await isInSight(page)).toBe(true);
+      await look(page, 'a file that was taken back');
+    });
+
+    test('two records that are one are joined: one person asks, another one approves @a11y', async ({
+      page,
+    }) => {
+      test.setTimeout(180_000);
+      const [stays, closes] = ['Example Growth Partners', 'Example Growth Partners LLC'];
+      const signIn = await openBook(page);
+      await signIn('ops.one');
+      // The same sponsor once more, as a form keeps it when a person says that it is a new one.
+      const added = await page.evaluate(
+        async (sponsor) =>
+          (
+            await fetch('/api/v1/book/entries', {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({
+                kind: 'sponsor',
+                values: { sponsor, description: 'As the second one says' },
+                names: [{ party: 'sponsor', name: sponsor, recordId: null }],
+              }),
+            })
+          ).status,
+        closes,
+      );
+      expect(added).toBe(201);
+      await page.goto('/data/records');
+      const line = page.getByTestId('doubles-line');
+      await expect(line).toContainText('Two records may be one and the same.');
+      await look(page, 'the kinds of record, of which two may be one');
+      await line.getByRole('link', { name: 'Look at them' }).click();
+      await page.getByTestId('doubles-likely').waitFor();
+      await look(page, 'the records that may be one');
+      await page.getByRole('link', { name: `Look at both: ${stays} and ${closes}` }).click();
+      await page.getByRole('heading', { level: 1, name: 'Are these one sponsor?' }).waitFor();
+      await look(page, 'two records side by side');
+      await page.getByRole('button', { name: 'Ask to join them' }).click();
+      const why = page.getByRole('dialog');
+      await why.getByRole('textbox').fill('One manager under two names');
+      await look(page, 'the reason they are joined for');
+      await why.getByRole('button', { name: 'Ask to join them' }).click();
+      await expect(page.getByTestId('pair-own')).toContainText('Somebody else decides');
+      await dialogClosed(page);
+      await expect(page.getByTestId('pair-status')).toBeFocused();
+      expect(await isInSight(page)).toBe(true);
+      await look(page, 'two records that wait to be joined');
+
+      await signIn('head.one');
+      await page.goto('/data/doubles');
+      const waits = page.getByTestId('doubles-waiting');
+      await expect(waits).toContainText('One manager under two names');
+      await look(page, 'the list, with a request that waits');
+      await waits.getByRole('link', { name: 'Look at both' }).click();
+      await page.getByRole('button', { name: 'Approve: join them' }).click();
+      await page
+        .getByRole('heading', { level: 1, name: 'Two sponsors that were joined' })
+        .waitFor();
+      await expect(page.getByTestId('pair-status')).toBeFocused();
+      expect(await isInSight(page)).toBe(true);
+      await look(page, 'two records that were joined');
+
+      // Whoever looks for the other name finds the one that stayed, and reads why.
+      await page.goto('/data/records/sponsor');
+      await page.getByLabel('Search by name').fill('llc');
+      await expect(page.getByText('1 sponsor matches "llc"')).toBeVisible();
+      const row = page.getByRole('row').filter({ has: page.getByRole('button', { name: stays }) });
+      await expect(row).toContainText(`Also called ${closes}`);
+      await look(page, 'a sponsor found by the name of the one it was joined with');
+    });
+
     test('a long file is gone through with the keyboard, each row in sight', async ({ page }) => {
       test.setTimeout(120_000);
       const signIn = await openBook(page);
@@ -340,16 +500,20 @@ for (const width of [1280, 360]) {
       await page.keyboard.press('Escape');
       await expect(lacked).toHaveCount(0);
       // The last answer takes the line under the buttons away: nothing moves, not even here at the
-      // top of the page, where it cannot be scrolled back.
+      // top of the page, where it cannot be scrolled back. The window is tall enough to show both.
+      const tall = 900;
+      await page.setViewportSize({ width, height: tall });
       await page.getByRole('button', { name: 'Take them as printed' }).press('Enter');
       const about = page.getByRole('button', { name: /^Trial Harbor Services in/ });
       const place = async (): Promise<number> => (await about.boundingBox())?.y ?? Number.NaN;
       await about.focus();
       await page.evaluate(() => window.scrollTo(0, 0));
       const before = await place();
+      expect(before, 'what is pressed is in sight').toBeLessThan(tall);
       await page.keyboard.press('Enter');
       await expect(page.getByRole('button', { name: 'Add to the book' })).toBeEnabled();
       expect(await place()).toBeCloseTo(before, 0);
+      await page.setViewportSize({ width, height });
       await back();
       await open(FILES.report);
       await page
@@ -387,6 +551,8 @@ for (const width of [1280, 360]) {
       const address = `/documents/${items[0]?.id ?? ''}`;
       await instead(page, `**/api/v1${address}`, {
         takenInAs: [{ fileId: taken.id, receivedAt: taken.receivedAt }],
+        replacedById: OTHER_PAPERS[0]?.id,
+        otherPapers: OTHER_PAPERS,
       });
       await page.goto(`${address}?page=2`);
       await page.getByRole('link', { name: 'Open the file as it was taken in' }).waitFor();
@@ -395,7 +561,11 @@ for (const width of [1280, 360]) {
       await expect(page.getByTestId('document-pages')).toContainText('Page 2 of', {
         timeout: 20_000,
       });
-      await look(page, 'a document with what was read from it');
+      const others = page.getByTestId('other-papers');
+      await expect(others.getByRole('table')).toHaveCount(2);
+      await expect(others.getByRole('button', { name: 'Both count' })).toHaveCount(1);
+      await expect(page.getByRole('link', { name: 'Replaced by a later one' })).toBeVisible();
+      await look(page, 'a document that was replaced, with what was read from it');
       await rows
         .getByRole('button', { name: /held by Example Growth/ })
         .first()

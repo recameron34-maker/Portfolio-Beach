@@ -11,12 +11,12 @@ import { actors, ids, loadFixture } from './fixture.js';
 import type { ActorName } from './matrix.js';
 
 /**
- * Migration 0102 (docs/18 sections 4 and 12, decision 0041 D33): what a deal carries with it from
+ * Migration 0108 (docs/18 sections 4 and 12, decision 0041 D33): what a deal carries with it from
  * its first word to the decision. Who reads and writes each table is in the matrix; here is what
  * the tables themselves hold to, what an outsider of a wall can learn, and that a book saved
  * before this opens with every deal where it was.
  */
-describe('deals from the first word to the decision (migration 0102)', () => {
+describe('deals from the first word to the decision (migration 0108)', () => {
   let handle: DbHandle;
   beforeAll(async () => {
     handle = await createTestDb();
@@ -440,13 +440,13 @@ describe('deals from the first word to the decision (migration 0102)', () => {
   });
 });
 
-describe('a book saved before migration 0102', () => {
+describe('a book saved before migration 0108', () => {
   it('opens with every deal where it was, at every stage, and the deals still move', async () => {
     const handle = await createDb({ kind: 'pglite' });
     const all = loadMigrations();
     await migrate(
       handle,
-      all.filter((m) => m.id < '0102'),
+      all.filter((m) => m.id < '0108'),
     );
     const u = '10000000-0000-4000-8000-000000000002';
     const deals = [
@@ -468,7 +468,7 @@ describe('a book saved before migration 0102', () => {
     `);
     const stages = 'select name, stage from deal.opportunity order by name';
     const before = await handle.query(stages);
-    expect(await migrate(handle, all)).toMatchObject({ applied: ['0102'] });
+    expect(await migrate(handle, all)).toMatchObject({ applied: ['0108'] });
     expect(await handle.query(stages)).toEqual(before);
     // The deals of that book hold no check, no vote and no split, and one still moves.
     await handle.exec("update deal.opportunity set stage = 'IC' where name = 'Project Diligence'");
@@ -484,7 +484,7 @@ describe('a book saved before migration 0102', () => {
     const all = loadMigrations();
     await migrate(
       handle,
-      all.filter((m) => m.id < '0102'),
+      all.filter((m) => m.id < '0108'),
     );
     const u = '10000000-0000-4000-8000-000000000002';
     const s = '20000000-0000-4000-8000-000000000001';

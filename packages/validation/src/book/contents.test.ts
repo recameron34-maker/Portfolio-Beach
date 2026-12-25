@@ -32,6 +32,12 @@ describe('the name of one of our own vehicles', () => {
     },
   );
 
+  it('can have the year a fund began behind it, and a kind of fund has no name', () => {
+    expect(isOneVehicle('Example Ridgeline Fund VI (2021)')).toBe(true);
+    expect(isOneVehicle('Example Ridgeline Fund VI, L.P. (2021)')).toBe(true);
+    expect(isOneVehicle('Buyout (2021)')).toBe(false);
+  });
+
   it('is not the one of a company', () => {
     expect(isCompanyLike('Sample Beach Primaries III')).toBe(false);
   });

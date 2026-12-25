@@ -4,6 +4,7 @@ import type { Contents } from './contents.js';
 import { COUNTS_THEM } from './heading-words.js';
 import type { Heading } from './headings.js';
 import { oneInvestment, rowsOf, VEHICLE, YEAR } from './rows-of.js';
+import { isSeveralNames } from './several-names.js';
 import { titlesOf } from './sheet-facts.js';
 import type { GridTable, TableColumn } from './table.js';
 import type { TermLists } from './terms.js';
@@ -44,12 +45,42 @@ export function isHowMany({ text }: Heading, contents: Contents | undefined): bo
   return texts.size < filled || [...texts].every((said) => Number(said) <= MOST_COUNTED);
 }
 
+/** A title that speaks of co-investments, and names no vehicle that is called after them. */
+const OF_CO_INVESTMENTS = /\bco[- ]?investments\b(?! (?:[ivx]+|\d|fund)\b(?![-/])|,? l\.?p\b)/i;
+
+/**
+ * Whether a list by sponsor fund adds up what was bought beside each fund: a title speaks of
+ * co-investments, and a column says how many there are. What they are worth is no value of ours in
+ * the fund.
+ */
+export function isBesideFunds(table: GridTable, titles: readonly string[]): boolean {
+  if (!titles.some((title) => OF_CO_INVESTMENTS.test(title))) return false;
+  const contents = contentsOf(table);
+  return table.columns.some(({ heading, index }) => isHowMany(heading, contents.get(index)));
+}
+
 /** "1 fund", "3 of our vehicles", "two companies". */
 const COUNT_OF_THEM =
   /^(?:\d{1,3}|one|two|three|four|five|six|seven|eight|nine|ten|several|various) (?:of (?:our|the) )?(?:funds?|vehicles?|spvs?|compan(?:y|ies)|investments?|deals?|sponsors?|managers?|clients?|investors?)$/i;
 /** Whether the cells of a column say how many hold something, where a name would say who: "2 funds". */
 export const areCounted = ({ texts }: Contents): boolean =>
   texts.size > 0 && [...texts].every((text) => COUNT_OF_THEM.test(text));
+
+/**
+ * Whether a column has the names of all that each row adds up, which say as much as their number
+ * does: most of its cells list several, or some do behind a column with a word of its own on each
+ * row. One line for two companies on a list of them is left out alone.
+ */
+export function listsAddedUp(table: GridTable, { index }: TableColumn): boolean {
+  const contents = contentsOf(table);
+  const names = [...(contents.get(index)?.texts ?? [])];
+  const several = names.filter(isSeveralNames).length;
+  if (several === 0 || several * 2 > names.length) return several > 0;
+  return table.columns.some((column) => {
+    const { filled = 0, texts = new Set<string>() } = contents.get(column.index) ?? {};
+    return column.index < index && texts.size === filled && filled >= names.length;
+  });
+}
 
 /** What a table would be read as if it is no cut. */
 export interface Guess {
@@ -73,7 +104,10 @@ export function cutOfBook(
   if (figures.length === 0) return null;
   const contents = contentsOf(table);
   const others = table.columns.filter((column) => !figures.includes(column));
-  const beside = others.filter(({ heading, index }) => !isHowMany(heading, contents.get(index)));
+  const beside = others.filter(
+    (column) =>
+      !isHowMany(column.heading, contents.get(column.index)) && !listsAddedUp(table, column),
+  );
   const rows = rowsOf(table, beside, lists);
   if (rows?.is === 'currencies') return NO_INVESTMENT_BY_CURRENCY;
   if (rows?.is !== 'sums') return null;

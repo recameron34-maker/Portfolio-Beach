@@ -50,6 +50,8 @@ export interface PlanFigures {
   revenueLtm: DecimalInput | null;
   ebitdaLtm: DecimalInput | null;
   netDebt: DecimalInput | null;
+  /** The currency a quarter is reported in; the points of a plan are in that of their case. */
+  currency?: string | undefined;
 }
 
 const FIELD = {
@@ -191,19 +193,25 @@ function metricRow(
   metric: PlanMetric,
   quarter: PlanFigures | null,
   tolerance: DecimalInput,
+  planCurrency: string | undefined,
 ): PlanMetricRow {
-  if (quarter === null)
-    return {
-      metric,
-      actual: null,
-      plan: null,
-      interpolated: false,
-      variance: null,
-      variancePct: null,
-      status: null,
-      notCalculable: 'no_current_quarter',
-    };
+  const open = {
+    metric,
+    actual: null,
+    plan: null,
+    interpolated: false,
+    variance: null,
+    variancePct: null,
+    status: null,
+  };
+  if (quarter === null) return { ...open, notCalculable: 'no_current_quarter' };
   const actual = quarter[FIELD[metric]];
+  if (quarter.currency !== planCurrency)
+    return {
+      ...open,
+      actual: actual === null ? null : toDecimalString(D(actual)),
+      notCalculable: 'other_currency',
+    };
   const plan = planAt(points, metric, quarter.periodEnd);
   const { variance, variancePct, reason } = planVariance(actual, plan);
   return {
@@ -221,16 +229,20 @@ function metricRow(
 /**
  * The current quarter against plan (rules 1 to 3): one row per metric in the order of
  * PLAN_METRICS, each with the plan at the quarter's date, the variance, the percent and the
- * status, or the reason there is none. `quarter` is null when the position has no current quarter.
+ * status, or the reason there is none. `quarter` is null when the position has no current quarter,
+ * and one in another currency than the plan is not set against it (docs/08 rule 19.7).
  */
 export function planMetrics(
   points: readonly PlanFigures[],
   quarter: PlanFigures | null,
   onPlanTolerance: DecimalInput,
+  planCurrency?: string,
 ): PlanMetricRow[] {
   // Read once on a harmless value, so a bad tolerance is refused whatever the figures.
   planStatus(ZERO, onPlanTolerance);
-  return PLAN_METRICS.map((metric) => metricRow(points, metric, quarter, onPlanTolerance));
+  return PLAN_METRICS.map((metric) =>
+    metricRow(points, metric, quarter, onPlanTolerance, planCurrency),
+  );
 }
 
 /** The headline of a comparison: the status of EBITDA against plan. There is no blended score. */
@@ -252,6 +264,8 @@ export interface UnderwritingCase {
   grossIrr: DecimalInput;
   /** The plan points of an equity case, in any order, on distinct dates. A loan has none. */
   points: readonly PlanFigures[];
+  /** The currency of its amounts. */
+  currency?: string | undefined;
 }
 
 /** The entry snapshot of the company: what the planned bridge starts from. */
@@ -260,6 +274,7 @@ export interface EntryFigures {
   ebitdaLtm: DecimalInput | null;
   ev: DecimalInput | null;
   netDebt: DecimalInput | null;
+  currency?: string | undefined;
 }
 
 /** The three drivers of an EBITDA bridge and their total. */
@@ -486,6 +501,7 @@ function plannedBridge(
   entry: EntryFigures | null,
 ): Planned {
   if (entry === null) return { value: null, reason: 'no_entry_snapshot' };
+  if (entry.currency !== base.currency) return { value: null, reason: 'other_currency' };
   if (entry.ebitdaLtm === null || entry.ev === null || entry.netDebt === null)
     return { value: null, reason: 'missing_figures' };
   const exit = base.points.find((point) => point.periodEnd === base.plannedExitDate);
@@ -575,10 +591,11 @@ function progressAgainstPlan(
  * The series by date: one row for each approved quarter dated before the current quarter, for the
  * current quarter itself and for each plan date, in date order, with the quarter's own figure
  * (none on a plan date with no approved quarter) and the plan at that date by rule 1 (none where
- * rule 1 gives a reason). Without a current quarter no approved quarter counts.
+ * rule 1 gives a reason). Without a current quarter no approved quarter counts, and one in another
+ * currency than the plan is no point of the series: the two would share an axis (rule 19.7).
  */
 function planSeries(
-  points: readonly PlanFigures[],
+  { points, currency }: UnderwritingCase,
   quarters: readonly PlanFigures[],
   current: PlanFigures | null,
 ): PlanSeries[] {
@@ -591,6 +608,7 @@ function planSeries(
       history.set(quarter.periodEnd, quarter);
     }
     history.set(current.periodEnd, current);
+    for (const [date, quarter] of history) if (quarter.currency !== currency) history.delete(date);
   }
   const dates = [...new Set([...history.keys(), ...points.map((p) => p.periodEnd)])].sort(
     compareIso,
@@ -640,12 +658,17 @@ export function underwritingComparison(
       yieldToMaturity:
         inputs.yieldToMaturity === null ? null : toDecimalString(D(inputs.yieldToMaturity)),
     };
-  const metrics = planMetrics(base.points, inputs.current, tolerances.onPlanTolerance);
+  const metrics = planMetrics(
+    base.points,
+    inputs.current,
+    tolerances.onPlanTolerance,
+    base.currency,
+  );
   return {
     quarter: inputs.current?.periodEnd ?? null,
     metrics,
     headline: planHeadline(metrics),
-    series: planSeries(base.points, inputs.quarters, inputs.current),
+    series: planSeries(base, inputs.quarters, inputs.current),
     valueCreation: progressAgainstPlan(base, exitMultiple, inputs),
     returns,
     yieldToMaturity: null,

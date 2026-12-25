@@ -22,6 +22,7 @@ describe('what a reader is told of', () => {
     expect(hiddenWork(['viewer'])).toEqual([
       'suggestion',
       'file',
+      'correction',
       'late_documents',
       'change_request',
       'package',

@@ -65,6 +65,12 @@ test('after a merge the page of one side is not enough, when both sides changed 
   }
 });
 
+test('the words of these pages are as large as those of the full portal', () => {
+  const styles = readFileSync(new URL('pe-app-styles.txt', import.meta.url), 'utf8');
+  assert.ok(/--pb-text-md: ?0?\.9375rem/.test(styles), 'the words are still as small as drawn');
+  assert.deepEqual(styles.match(/font-size:\d+px/g) ?? [], []);
+});
+
 test('a page that checks what it is given never tries to make a program of a text', () => {
   // Its policy forbids that, and zod tries it once unless it was told before anything else ran.
   const entry = readFileSync(new URL('portal/app.jsx', import.meta.url), 'utf8');

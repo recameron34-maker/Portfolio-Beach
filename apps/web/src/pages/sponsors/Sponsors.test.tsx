@@ -12,6 +12,7 @@ import {
   openPositions,
   reasonsIn,
 } from '../../test/fixtures.js';
+import { NO_RATE } from '../../test/fixtures-currency.js';
 import {
   fundCommitmentFixture,
   NOT_CALCULABLE,
@@ -459,6 +460,49 @@ describe('sponsor 360', () => {
     });
     renderWithQuery(<SponsorDetailPage />);
     expect(await screen.findByTestId('coverage-note')).toHaveTextContent(COVERAGE_LINE);
+  });
+
+  it('is in US dollars, and says what is kept in another currency and what waits for a rate', async () => {
+    params.id = VS_ID.sponsorKelpwood;
+    const fixture = sponsorDetailFixture();
+    const [first, ...others] = fixture.positions;
+    const [promised, ...also] = fixture.commitments;
+    if (first === undefined || promised === undefined)
+      throw new Error('the fixture has a position and a commitment');
+    const waits = { from: 'EUR', ratesMissing: NO_RATE };
+    mockApi({
+      [sponsorPath(VS_ID.sponsorKelpwood)]: ok(
+        sponsorDetailFixture({
+          positions: [
+            { ...first, nav: null, grossMoic: null, converted: { ...waits, open: ['value'] } },
+            ...others,
+          ],
+          commitments: [
+            { ...promised, amount: null, converted: { ...waits, open: ['committed'] } },
+            ...also,
+          ],
+          totalCommitted: null,
+        }),
+      ),
+      [`${sponsorPath(VS_ID.sponsorKelpwood)}/contacts`]: ok({ items: [] }),
+      [`${sponsorPath(VS_ID.sponsorKelpwood)}/interactions`]: ok(pageOfNotes([])),
+    });
+    renderWithQuery(<SponsorDetailPage />);
+    const banner = await screen.findByTestId('sponsor-banner');
+    expect(within(banner).getByText('In US dollars')).toBeInTheDocument();
+    const tiles = screen.getByTestId('sponsor-tiles');
+    expect(within(tiles).getByRole('group', { name: 'Committed' })).toHaveTextContent(
+      /exchange rate/,
+    );
+    const table = screen.getByRole('table', { name: 'Our positions' });
+    expect(rowWith(table, first.companyName)).toHaveTextContent('Kept in EUR');
+    expect(reasonsIn(table, first.companyName)).toMatchObject({
+      NAV: 'No exchange rate for EUR on Jun 30, 2022',
+    });
+    // The chart leaves it out and says why: never that it has no value.
+    expect(
+      screen.getByText(/1 active position has no exchange rate for its value and is not shown/),
+    ).toBeInTheDocument();
   });
 
   it('says in its positions why each open figure is open, and in their total', async () => {

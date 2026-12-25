@@ -277,7 +277,8 @@ describe('terms, fund holdings, plans and the history of the reference records (
             values ('Trial Cedar Holdings', 'trial cedar holdings', 'Austin', 'US', 30.27, -97.74);`);
         await migrate(old, all);
         for (const [table] of TABLES) {
-          // A column that a later step added is empty, and is not in what was kept before it.
+          // A column that a later step added, the mark of a row taken out of the book among them, is
+          // empty and not in what was kept before it.
           const kept = await old.query<{ op: string; same: boolean }>(
             `select h.op, jsonb_strip_nulls(h.row_image) = jsonb_strip_nulls(to_jsonb(t))
                       and h.at = t.updated_at as same

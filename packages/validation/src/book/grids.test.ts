@@ -346,6 +346,7 @@ describe('a file that cannot be read says what to do', () => {
       [zipOf('xl/workbook.bin'), 'binary_excel', /\.xlsb.*save it as an Excel Workbook/],
       [zipOf('mimetype', 'content.xml'), 'other_program', /OpenDocument.*\.xlsx/],
       [zipOf('Index/Document.iwa'), 'other_program', /Numbers.*export it to Excel/],
+      [zipOf('logos.json'), 'other_program', /file of logos.*on the page Logos/],
       [zipOf('word/document.xml'), 'other_program', /Word document/],
       [zipOf('ppt/presentation.xml'), 'other_program', /presentation/],
       [zipOf('readme.txt'), 'not_workbook', /not an Excel workbook/],

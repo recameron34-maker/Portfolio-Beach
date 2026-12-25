@@ -78,16 +78,20 @@ export function SeatSwitch(): ReactNode {
  * is that person from the second seat, and is offered it here. Anyone else reads the page's own
  * sentence.
  */
-export function ConfirmOwn({ otherwise }: { otherwise: string }): ReactNode {
+export function ConfirmOwn({
+  otherwise,
+  own = 'You entered these figures. To confirm them yourself, take a second look: the audit trail says that you did.',
+}: {
+  otherwise: string;
+  /** What the owner is told, where it is not about figures. */
+  own?: string | undefined;
+}): ReactNode {
   const { seat } = useDeskView();
   const { second, change } = useSecondLook();
   if (seat.role !== 'owner' || second) return second ? null : otherwise;
   return (
     <>
-      <span>
-        You entered these figures. To confirm them yourself, take a second look: the audit trail
-        says that you did.
-      </span>{' '}
+      <span>{own}</span>{' '}
       <Button
         size="small"
         onClick={() => {
@@ -107,6 +111,9 @@ const PASSING_MS = 12_000;
 /** The button goes with its notice, so the keyboard goes on to the page. */
 const toPage = (): void => document.getElementById('main')?.focus();
 
+/** One try that came to nothing is most often a moment without a connection. */
+const SAID_FROM_TRY = 2;
+
 /** What keeps the last changes from being saved: the sign in the bar alone is easily missed. */
 function Halted(): ReactNode {
   const desk = useDesk();
@@ -123,6 +130,18 @@ function Halted(): ReactNode {
       Try again
     </Button>
   );
+  if (trouble?.kind === 'unreachable' && unsaved > 0 && trouble.tries >= SAID_FROM_TRY)
+    return (
+      <Notice tone="watch" testId="not-saved-yet">
+        {`Your ${last} ${unsaved === 1 ? 'is not saved yet and is' : 'are not saved yet and are'} only in this tab. ${trouble.why} Saving is tried again by itself: keep this tab open, or download a copy under `}
+        <Link to="/team">Versions and team</Link>
+        {'. '}
+        {trouble.isSave
+          ? `The private store can be read from here, but the last save did not reach it. Some company networks stop uploads: if this stays, ask your IT team to allow uploads to ${window.location.host}. `
+          : null}
+        <span className="pb-notice-action">{tryAgain}</span>
+      </Notice>
+    );
   if (trouble?.kind === 'refused' && unsaved > 0)
     return (
       <Notice tone="bad" testId="save-refused">

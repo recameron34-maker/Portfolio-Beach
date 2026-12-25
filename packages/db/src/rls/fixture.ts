@@ -62,7 +62,7 @@ import type { AppRole } from '../roles.js';
  * open position, on the walled one, on the open deal and on client Alpha, two of them naming
  * somebody, the statement the walled commitment waits for, and one reminder inside and one outside
  * the wall;
- * what a deal carries with it (migration 0102): on the open and on the walled deal one of each of
+ * what a deal carries with it (migration 0108): on the open and on the walled deal one of each of
  * what became of it, a conflict check, a background check, a written part and a sent paper, a
  * vote, a split with its line and a confirmed closing; one restricted name, which both checks
  * compared, and one committee;
@@ -239,7 +239,7 @@ export const ids = {
   contactWalled: 'e1000000-0000-4000-8000-000000000003',
   interactionOpen: 'e1000000-0000-4000-8000-000000000004',
   interactionWalled: 'e1000000-0000-4000-8000-000000000005',
-  // What a deal carries with it (migration 0102), on the open deal and on the walled one.
+  // What a deal carries with it (migration 0108), on the open deal and on the walled one.
   restrictedName: 'b1000000-0000-4000-8000-000000000001',
   followUpOpen: 'b1000000-0000-4000-8000-000000000002',
   followUpWalled: 'b1000000-0000-4000-8000-000000000003',
@@ -361,6 +361,17 @@ export const ids = {
   // the later plan in force.
   pacingPlanReplaced: 'f5900000-0000-4000-8000-000000000001',
   pacingPlanOpen: 'f5900000-0000-4000-8000-000000000002',
+  // Exchange rates (migration 0101, decision 0041 D26): the euro's stated twice, the later in force.
+  exchangeRateReplaced: 'f9300000-0000-4000-8000-000000000001',
+  exchangeRateOpen: 'f9300000-0000-4000-8000-000000000002',
+  exchangeRateOther: 'f9300000-0000-4000-8000-000000000003',
+  // What investor relations keeps (migration 0102, decision 0041 D40): a person and a record of
+  // each of two clients, and one answer the firm gives to all.
+  clientPersonA: 'f9400000-0000-4000-8000-000000000001',
+  clientPersonB: 'f9400000-0000-4000-8000-000000000002',
+  clientRecordA: 'f9400000-0000-4000-8000-000000000003',
+  clientRecordB: 'f9400000-0000-4000-8000-000000000004',
+  clientAnswer: 'f9400000-0000-4000-8000-000000000005',
   // Securities held in a company (migration 0060, decision 0035, D21). A follow-on co-investment
   // in the company of the open position, walled by the fixture wall, and entered after every
   // date the position counts are asked about. Each position records its own classes, each from
@@ -1073,6 +1084,26 @@ export async function loadFixture(handle: DbHandle): Promise<void> {
       ('${ids.fundHoldingValueOpen}', '${ids.sponsorFund}', '${ids.company1}', '2024-06-30', 60000000, 90000000, 0.62, 'record_status.approved', 'Fund holdings row 2', '${u.operations}', '2024-08-01T09:00:00Z'),
       ('${ids.fundHoldingValueWalled}', '${ids.sponsorFundWalled}', '${ids.company2}', '2024-06-30', 40000000, 52000000, 0.55, 'record_status.approved', 'Fund holdings row 3', '${u.operations}', '2024-08-01T09:00:00Z');
   `);
+  // What a euro and a pound were in US dollars on a day (migration 0101), one of them corrected.
+  await handle.exec(`
+    insert into core.exchange_rate (id, rate_date, currency, dollars, note, status, source_locator, approved_by, approved_at) values
+      ('${ids.exchangeRateReplaced}', '2024-06-28', 'EUR', 1.70, 'Custodian', 'record_status.approved', 'Exchange rates row 2', '${u.operations}', '2024-07-20T09:00:00Z');
+    update core.exchange_rate set status = 'record_status.superseded' where id = '${ids.exchangeRateReplaced}';
+    insert into core.exchange_rate (id, rate_date, currency, dollars, note, status, source_locator, approved_by, approved_at) values
+      ('${ids.exchangeRateOpen}', '2024-06-28', 'EUR', 1.07, 'Custodian', 'record_status.approved', 'Exchange rates row 2', '${u.operations}', '2024-08-01T09:00:00Z'),
+      ('${ids.exchangeRateOther}', '2024-06-28', 'GBP', 1.26, null, 'record_status.approved', 'Exchange rates row 3', '${u.operations}', '2024-08-01T09:00:00Z');
+  `);
+  // A person and a record of the clients Alpha and Beta, and an answer (migration 0102).
+  await handle.exec(`
+    insert into rel.client_person (id, client_id, full_name, email) values
+      ('${ids.clientPersonA}', '${ids.clientA}', 'Jordan Example', 'jordan@alpha.example'),
+      ('${ids.clientPersonB}', '${ids.clientB}', 'Sam Example', null);
+    insert into rel.client_record (id, client_id, kind, type_code, subject, on_date, status_code) values
+      ('${ids.clientRecordA}', '${ids.clientA}', 'meeting', 'client_contact_kind.meeting', 'Went through the second quarter', '2024-09-16', null),
+      ('${ids.clientRecordB}', '${ids.clientB}', 'request', null, 'Our answers to their questionnaire', '2024-10-01', 'client_request_status.open');
+    insert into rel.client_answer (id, question, answer, topic) values
+      ('${ids.clientAnswer}', 'Who values the positions?', 'The valuation committee, each quarter.', 'client_answer_topic.investment_process');
+  `);
   // What the vehicle plans to commit in 2025 (migration 0059).
   await handle.exec(`
     insert into mon.pacing_plan (id, vehicle_id, year, target_commitments, status, source_locator, approved_by, approved_at) values
@@ -1241,7 +1272,7 @@ export async function loadFixture(handle: DbHandle): Promise<void> {
       ('${ids.scheduleWalled}', '${u.wallMember}'),
       ('${ids.scheduleClientB}', '${u.operations}');
   `);
-  // What a deal carries with it (migration 0102): one of each on the open deal and on the walled one.
+  // What a deal carries with it (migration 0108): one of each on the open deal and on the walled one.
   const paperBytes = "'\\x504b0304', 4, repeat('c', 64), '{\"blocks\": []}'";
   await handle.exec(`
     insert into deal.pass_follow_up (id, opportunity_id, known_on, what, source, recorded_by) values

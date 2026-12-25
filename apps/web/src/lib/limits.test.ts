@@ -25,6 +25,7 @@ describe('what the figures are judged by', () => {
       'A notice due soon: From 3 days before its due date',
       'A notice paid: By the payment of its whole amount, alone or with others of the same day, from the day of the notice to 45 days after its due date. Where another payment fits and is less than 7 days further from that date, the page of the notice asks which it is',
       'The same payment twice: Pointed out when a payment of the same type and amount of the same investment lies within 7 days',
+      'An exchange rate: The one of the day of the payment or the value, or the last one up to 4 days before it. What is still to be paid counts at the last one up to 100 days before the day shown',
       'Expected documents: Due 45 days after a quarter ends, late more than 15 days after that, missing more than 75 days after it was due',
       'A deal that stands still: More than 30 days in Sourced, 30 in Screening, 45 in Prescreen, 90 in Diligence, 14 in IC, 30 in Approved and 45 in Closing',
       'A deal due soon: From 5 days before an answer is due, before its expected close and before the day it was set aside until',

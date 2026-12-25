@@ -79,7 +79,13 @@ def status(favourable: Fraction, tolerance: Fraction) -> str:
     return "behind" if favourable < -tolerance else "on_plan"
 
 
-def _metric_row(points: list[Point], metric: str, quarter: Point | None, tol: Fraction) -> Row:
+def _metric_row(
+    points: list[Point],
+    metric: str,
+    quarter: Point | None,
+    tol: Fraction,
+    plan_currency: str | None,
+) -> Row:
     row: Row = {
         "metric": metric,
         "actual": None,
@@ -94,8 +100,11 @@ def _metric_row(points: list[Point], metric: str, quarter: Point | None, tol: Fr
         row["notCalculable"] = "no_current_quarter"
         return row
     actual = _figure(quarter, metric)
-    plan, line, reason = plan_at(points, metric, str(quarter["periodEnd"]))
     row["actual"] = None if actual is None else travels(actual)
+    if quarter.get("currency") != plan_currency:
+        row["notCalculable"] = "other_currency"
+        return row
+    plan, line, reason = plan_at(points, metric, str(quarter["periodEnd"]))
     row["plan"] = None if plan is None else travels(plan)
     row["interpolated"] = line
     if plan is None:
@@ -114,11 +123,13 @@ def _metric_row(points: list[Point], metric: str, quarter: Point | None, tol: Fr
     return row
 
 
-def plan_metrics(points: list[Point], quarter: Point | None, tolerance: str) -> list[Row]:
+def plan_metrics(
+    points: list[Point], quarter: Point | None, tolerance: str, plan_currency: str | None = None
+) -> list[Row]:
     """The quarter against plan, one row a metric, EBITDA first."""
     tol = Fraction(tolerance)
     status(Fraction(0), tol)
-    return [_metric_row(points, metric, quarter, tol) for metric in METRICS]
+    return [_metric_row(points, metric, quarter, tol, plan_currency) for metric in METRICS]
 
 
 def headline(rows: list[Row]) -> str | None:
@@ -219,6 +230,8 @@ def _planned(
     """The bridge the sponsor planned, from the entry snapshot to the point on the planned exit."""
     if entry is None:
         return None, "no_entry_snapshot"
+    if entry.get("currency") != case.get("currency"):
+        return None, "other_currency"
     if entry["ebitdaLtm"] is None or entry["ev"] is None or entry["netDebt"] is None:
         return None, "missing_figures"
     at_exit = [p for p in case["points"] if p["periodEnd"] == case["plannedExitDate"]]
@@ -272,7 +285,12 @@ def value_creation(case: dict[str, Any], multiple: Fraction, inp: dict[str, Any]
     }
 
 
-def series(points: list[Point], quarters: list[Point], current: Point | None) -> list[Row]:
+def series(
+    points: list[Point],
+    quarters: list[Point],
+    current: Point | None,
+    plan_currency: str | None = None,
+) -> list[Row]:
     """Actual and plan by date for each metric: the approved quarters so far and the plan dates."""
     counted: dict[str, Point] = {}
     if current is not None:
@@ -282,6 +300,7 @@ def series(points: list[Point], quarters: list[Point], current: Point | None) ->
         if len(counted) != len(earlier):
             raise PlanError("two quarters on one date", "duplicate_quarter_date")
         counted[cutoff] = current
+        counted = {day: q for day, q in counted.items() if q.get("currency") == plan_currency}
     days = sorted(set(counted) | {str(p["periodEnd"]) for p in points})
     out: list[Row] = []
     for metric in METRICS:
@@ -325,11 +344,12 @@ def comparison(case: dict[str, Any], inp: dict[str, Any], tolerances: dict[str, 
         answer["yieldToMaturity"] = None if given is None else travels(Fraction(given))
         return answer
     current = inp["current"]
-    rows = plan_metrics(case["points"], current, tolerances["onPlanTolerance"])
+    currency = case.get("currency")
+    rows = plan_metrics(case["points"], current, tolerances["onPlanTolerance"], currency)
     answer["quarter"] = None if current is None else current["periodEnd"]
     answer["metrics"] = rows
     answer["headline"] = headline(rows)
-    answer["series"] = series(case["points"], inp["quarters"], current)
+    answer["series"] = series(case["points"], inp["quarters"], current, currency)
     answer["valueCreation"] = value_creation(case, multiple, inp)
     return answer
 

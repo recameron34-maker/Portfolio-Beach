@@ -4,7 +4,8 @@ import type { BookField } from './kinds.js';
 import type { BookCell } from './reading.js';
 import type { GridTable } from './table.js';
 import { countryOf } from './countries.js';
-import { termOf, wordsOfList } from './terms.js';
+import { isSigned } from './no-payment.js';
+import { termOf, valueNamed, wordsOfList } from './terms.js';
 import type { TermLists } from './terms.js';
 import {
   dateParts,
@@ -46,11 +47,13 @@ const FIRST_DAY_NUMBER = 32_874;
 const LAST_DAY_NUMBER = 54_789;
 
 /** The rows a table's columns are judged by: no repeated headings, and no line of one cell. */
-function sampleOf({ grid, header, end, repeats }: GridTable): (readonly BookCell[])[] {
+function sampleOf(table: GridTable): (readonly BookCell[])[] {
+  const { grid, header, end, repeats, saidOfNames } = table;
   const rows: (readonly BookCell[])[] = [];
   for (let at = header + 1; at < end && rows.length < ROWS; at += 1) {
     const row = grid.rows[at] ?? [];
     if (repeats.has(at) || row.every(({ kind }) => kind === 'empty')) continue;
+    if (saidOfNames?.has(at) === true) continue;
     rows.push(row);
   }
   const lines = rows.filter((row) => row.filter(({ kind }) => kind !== 'empty').length > 1);
@@ -131,7 +134,13 @@ export function readAsTerms(texts: ReadonlySet<string>, domain: string, lists: T
   const words = wordsOfList(lists, domain);
   let read = 0;
   for (const text of texts) if (termOf(text, words) !== null) read += 1;
-  return read;
+  // Names put together from known words are types where all of them are, and so are the words of a
+  // line that is no payment: "Commitment letter signed".
+  const isKnown = (text: string): boolean =>
+    valueNamed(text, words) !== null || (domain === 'flow_type' && isSigned(text));
+  return [...texts].every(isKnown) && [...texts].some((text) => !isSigned(text))
+    ? texts.size
+    : read;
 }
 
 /** Whether a day is the one figures are of, which a whole year or a quarter can give. */
@@ -196,6 +205,10 @@ const COMPANY_FORM =
 const FUND_FORM =
   /\b(?:funds?|fonds|feeder|sicav|sicar|scsp|fcpr|fpci|l\.?p\.?|slp|partnership|buyout|buy-out|secondaries|opportunit(?:y|ies)|ventures?|private equity|credit partners|growth equity)\b/;
 
+/** Words of a fund that has a number behind it: "Growth III", "Mid-Market IV". */
+const OF_FUNDS_BY_NUMBER =
+  /\b(?:partners|capital|equity|growth|investors|(?:lower |upper )?(?:mid|middle)[- ]?market|mezzanine|special situations|turnaround)\b/;
+
 /** Whether a name has the form of a company: "Trial Cedar Holdings", "Trial Oak Ltd". */
 export const isCompanyLike = (name: string): boolean => COMPANY_FORM.test(foldAccents(name));
 
@@ -204,36 +217,59 @@ export function isFundLike(name: string): boolean {
   const plain = foldAccents(name).trim();
   if (FUND_FORM.test(plain)) return true;
   if (COMPANY_FORM.test(plain) && !/\b(?:partners|capital|equity)\b/.test(plain)) return false;
-  return /\b(?:partners|capital|equity|growth|investors)\b/.test(plain) && NUMERAL.test(plain);
+  return OF_FUNDS_BY_NUMBER.test(plain) && NUMERAL.test(plain);
 }
 
+/**
+ * "Demo Teachers Mandate", "Sample Mandate II": an account we run for one client, named after it.
+ * "Investment mandate" is what somebody may buy, and "Sample Mandate Software" a company.
+ */
+const MANDATE =
+  /(?<!\b(?:investment|advisory|discretionary|our|the|this|new|by|per|each|and|of) )(?<=\S )mandate(?: (?:[ivx]{1,5}|\d{1,2}|[a-h]))?$/;
 const VEHICLE_FORM =
   /\b(?:funds?|co-?\s?invest(?:ments?)?|vehicle|spv|cv|continuation|sma|managed account|separate account|feeder|parallel|program(?:me)?|primaries|sidecar|l\.?p\.?|fof)\b/;
 
 /** Whether a name has the form of one of our own vehicles: "Sample Beach Co-Invest I", "Trial SMA". */
 export function isVehicleLike(name: string): boolean {
   const plain = foldAccents(name).trim();
-  return VEHICLE_FORM.test(plain) && /\p{L}{3}/u.test(plain.replace(VEHICLE_FORM, ''));
+  const [form] = [VEHICLE_FORM, MANDATE].filter((one) => one.test(plain));
+  return form !== undefined && /\p{L}{3}/u.test(plain.replace(form, ''));
 }
 
 /** "Beach I", "Trial 2": the name of one of a row of vehicles or funds, and of no company. */
 export const isNumbered = (name: string): boolean => /\s(?:[ivx]{1,5}|\d{1,2})$/i.test(name);
+/**
+ * Whether a name is what a deal is called before it is public: "Project Crane". Beside another
+ * name in one title, that other one is the company.
+ */
+export const isProjectName = (name: string): boolean => /^project\s/i.test(name.trim());
 
 const OUR_FORM =
   /\b(?:co-?\s?invest(?:ments?)?|vehicle|spv|cv|sma|managed account|separate account|sidecar|fund of funds|fof|program(?:me)?|primaries)\b/;
 /** Whether a name can be one of our vehicles and hardly a sponsor's fund: "Sample Beach Co-Invest I, L.P." */
-export const isOurs = (name: string): boolean => OUR_FORM.test(foldAccents(name));
+export function isOurs(name: string): boolean {
+  const plain = foldAccents(name);
+  return OUR_FORM.test(plain) || MANDATE.test(plain.trim());
+}
 
 const LEGAL_END = /,?\s(?:l\.?p\.?|llc|ltd|limited|scsp|slp|sarl)$/;
 /** "Co-Invest I", "Co-Invest 2", "Co-Invest I-A", "Vehicle B". */
 const ONE_OF_A_ROW = /\s(?:[ivx]{1,5}|\d{1,2}|[a-h])(?:-?[a-d])?$/;
-const FOR_ONE = /\b(?:spv|cv|continuation|sma|feeder|parallel|sidecar)\b/;
+const FOR_ONE = /\b(?:spv|cv|continuation|sma|feeder|parallel|sidecar|mandate)\b/;
+/** The year a fund began, behind its name: "Example Ridgeline Fund VI (2021)". */
+const ITS_YEAR = /\s\((?:19|20)\d{2}\)$/;
+/**
+ * Whether a name is that of a sponsor's fund, and of no vehicle of ours. "L.P." alone does not say
+ * so: a partnership that holds one company has it too.
+ */
+export const isSponsorsFund = (name: string): boolean =>
+  !isOurs(name) && isFundLike(foldAccents(name).trim().replace(LEGAL_END, ''));
 /**
  * Whether a name tells one vehicle from its sisters, and from the team that runs them all: "Sample
  * Beach Co-Invest I" and "Trial Cedar CV, L.P." do, "Sample Beach Partners LP" does not.
  */
 export function isOneVehicle(name: string): boolean {
-  const plain = foldAccents(name).trim();
+  const plain = foldAccents(name).trim().replace(ITS_YEAR, '');
   const bare = plain.replace(LEGAL_END, '');
   return ONE_OF_A_ROW.test(bare) || FOR_ONE.test(plain) || (bare !== plain && isOurs(name));
 }

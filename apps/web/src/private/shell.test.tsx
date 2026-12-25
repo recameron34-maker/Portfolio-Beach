@@ -12,6 +12,7 @@ import { DeskContext } from './desk-context.js';
 import { leavePortal } from './leave.js';
 import type { PrivateServer } from './server.js';
 import { SmallEngine, SmallStore } from './test-portal.js';
+import { setPlace } from '../test/router-mock.js';
 
 vi.mock('../app/env.js', () => ({ previewMode: false, privateMode: true }));
 vi.mock('@tanstack/react-router', async () =>
@@ -74,6 +75,53 @@ describe('the frame of every private page', () => {
     const own = within(screen.getByRole('group', { name: 'Private portal' }));
     expect(own.getByRole('link', { name: 'Versions and team' })).toHaveAttribute('href', '/team');
     expect(own.getByRole('link', { name: 'Guide' })).toHaveAttribute('href', '/guide');
+  });
+
+  it('has what is used every day in sight, and the rest behind one line', async () => {
+    await shell();
+    const menu = screen.getByRole('navigation', { name: 'Main' });
+    const seldom = within(menu).getByTestId('nav-seldom');
+    const inSight = (): (string | null)[] =>
+      [...menu.querySelectorAll('.pb-nav-label')]
+        .filter((label) => !seldom.contains(label))
+        .map((label) => label.textContent);
+    // The areas of the seat come first once it is known whose it is.
+    await vi.waitFor(() =>
+      expect(inSight()).toEqual([
+        'Home',
+        'My work',
+        'Team schedule',
+        'Pipeline',
+        'Portfolio',
+        'Sponsors',
+        'Analytics',
+        'Documents',
+        'Valuations',
+        'Capital activity',
+        'Reporting',
+        'Investor relations',
+        'Add files',
+        'Records',
+        'What is missing',
+        'Guide',
+        'Versions and team',
+      ]),
+    );
+    expect(seldom).not.toHaveAttribute('open');
+    expect(within(seldom).getByText('More')).toBeInTheDocument();
+    expect(within(seldom).getByRole('link', { name: 'Admin', hidden: true })).toHaveAttribute(
+      'href',
+      '/admin/audit',
+    );
+    // On a page of these the line is open, so the menu shows where the person is.
+    act(() => setPlace({ pathname: '/data/taxonomy' }));
+    expect(seldom).toHaveAttribute('open');
+    act(() => setPlace({ pathname: '/portfolio' }));
+    expect(seldom).not.toHaveAttribute('open');
+    await userEvent.click(within(seldom).getByText('More'));
+    expect(seldom).toHaveAttribute('open');
+    await userEvent.click(within(seldom).getByText('More'));
+    expect(seldom).not.toHaveAttribute('open');
   });
 
   it("has the firm's logo in the menu on a phone, where the bar has no room for it", async () => {

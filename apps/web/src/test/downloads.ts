@@ -74,20 +74,34 @@ export async function downloadOf(
   };
 }
 
-/** Every table of the page taken away: their titles in order, and where a file is not its table. */
-export async function everyFile(): Promise<{ titles: string[]; wrong: string[] }> {
+export interface TakenTable {
+  title: string;
+  file: TableFileRead;
+  /** Where the file is not the table on the page. */
+  wrong: string[];
+}
+/** Every table of the page taken away, in the order they stand in. */
+export async function tablesTaken(): Promise<TakenTable[]> {
   const LABEL = 'Download: ';
-  const titles: string[] = [];
-  const wrong: string[] = [];
+  const taken: TakenTable[] = [];
   for (const button of screen.getAllByRole('button', { name: new RegExp(`^${LABEL}`) })) {
     const title = (button.getAttribute('aria-label') ?? '').slice(LABEL.length);
     const table = tableBy(button);
     if (table === null) throw new Error(`${title}: a button with no table`);
     const { file } = await downloadOf(title);
-    titles.push(title);
-    wrong.push(...differences(shownIn(table), file).map((what) => `${title}: ${what}`));
+    const wrong = differences(shownIn(table), file).map((what) => `${title}: ${what}`);
+    taken.push({ title, file, wrong });
   }
-  return { titles, wrong };
+  return taken;
+}
+
+/** Their titles in order, and where a file is not its table. */
+export async function everyFile(): Promise<{ titles: string[]; wrong: string[] }> {
+  const taken = await tablesTaken();
+  return {
+    titles: taken.map(({ title }) => title),
+    wrong: taken.flatMap(({ wrong }) => wrong),
+  };
 }
 
 /** The buttons of a card but the ones that take a table away: what changes something, or opens it. */

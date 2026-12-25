@@ -258,7 +258,7 @@ describe('a figure of a fund that cannot be kept', () => {
     ]);
   });
 
-  it('is a share of more than all of it, in another currency, or less than nothing', async () => {
+  it('is a share of more than all of it, or less than nothing, and no other currency', async () => {
     const { rows } = await ops.read([
       held({ asOf: SECOND, ownership: '62' }),
       held({ company: ELM, asOf: SECOND, cost: '1.00', currency: 'EUR' }),
@@ -268,7 +268,6 @@ describe('a figure of a fund that cannot be kept', () => {
     ]);
     expect(problemsOf(rows)).toEqual([
       "Sheet 1 2: The fund's ownership must be between 0 and 1, where 1 is all of it.",
-      'Sheet 1 3: This is in EUR. The book holds USD only for now, so the row cannot be taken in yet.',
     ]);
     expect(said(rows[2], 'warning')).toContain('The value is less than zero. Check its sign.');
   });

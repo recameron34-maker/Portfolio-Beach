@@ -42,7 +42,7 @@ import { NOT_VISIBLE, conflict, person, requireMoney } from './rows.js';
 
 /*
  * How a deal is shared between our vehicles by the policy (docs/18 section 4.3, decision 0041 D33,
- * migration 0102). The policy proposes; a person uses what it gives, or sends another split with a
+ * migration 0108). The policy proposes; a person uses what it gives, or sends another split with a
  * reason to an approver. Only a split in force writes the allocation lines of the deal, and by the
  * one path that writes them (replaceAllocations), so each change is audited with its totals.
  *

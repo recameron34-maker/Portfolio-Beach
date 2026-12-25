@@ -235,6 +235,25 @@ describe('My work', () => {
     expect(screen.getByTestId('work-status')).toHaveTextContent('is now Deal team approved');
   });
 
+  it('says the currency of a value where its position is kept in another one', async () => {
+    const user = userEvent.setup();
+    const detail = valuationDetailFixture({
+      id: VALUE,
+      periodEnd: TODAY,
+      state: 'OpsPrepared',
+      fairValue: '31500000.00',
+      priorFairValue: '30000000.00',
+      currency: 'EUR',
+    });
+    mockApi(routes({ [`/api/v1/valuations/${VALUE}`]: ok(detail) }));
+    renderWithQuery(<WorkPage />);
+    await user.click(await screen.findByRole('button', { name: /^Approve: Valuation for/ }));
+    const facts = await within(await screen.findByTestId('work-look')).findByRole('table');
+    expect(facts).toHaveTextContent('EUR 31.5M');
+    expect(facts).toHaveTextContent('EUR 30.0M');
+    expect(facts).not.toHaveTextContent('$');
+  });
+
   it('sends a value back from the list with the reason it is asked for', async () => {
     const user = userEvent.setup();
     const detail = valuationDetailFixture({ id: VALUE, periodEnd: TODAY, state: 'OpsPrepared' });
@@ -568,6 +587,41 @@ describe('My work', () => {
     expect(within(group).getAllByTestId('work-line')).toHaveLength(5);
     // The step of a deal's own task is taken on the deal.
     expect(within(group).queryByRole('button', { name: /^Mark as done/ })).not.toBeInTheDocument();
+  });
+
+  it('says the late papers of many managers in one line that opens', async () => {
+    const user = userEvent.setup();
+    withLines(
+      Array.from({ length: 12 }, (_, i) =>
+        workLine({
+          id: `0197a000-0000-7000-8000-${String(i).padStart(12, '0')}`,
+          kind: 'late_documents',
+          step: 'ask_manager',
+          due: '2025-06-01',
+          when: 'overdue',
+          facts: { ...workLine().facts, count: 2 },
+        }),
+      ),
+    );
+    mockApi(routes());
+    renderWithQuery(<WorkPage />);
+    const group = await screen.findByRole('list', { name: 'Overdue' });
+    expect(within(group).queryAllByTestId('work-line')).toHaveLength(0);
+    expect(group).toHaveTextContent('24 late documents to ask for, from 12 managers');
+    await user.click(within(group).getByRole('button', { name: 'Show late documents' }));
+    expect(within(group).getAllByTestId('work-line')).toHaveLength(12);
+    await user.click(within(group).getByRole('button', { name: 'Show fewer late documents' }));
+    expect(within(group).queryAllByTestId('work-line')).toHaveLength(0);
+  });
+
+  it('names no role to a person who works every desk: each line is theirs', async () => {
+    mockApi(routes({}, ['operations', 'deal_team', 'investor_relations']));
+    renderWithQuery(<WorkPage />);
+    await screen.findByRole('list', { name: 'Overdue' });
+    expect(document.body.textContent).not.toContain('(your role)');
+    // Whose it is by name, and what is not theirs, is still said.
+    expect(saidIn('No date')[0]).toContain('Blake Okafor (you)');
+    expect(saidIn('Overdue')[0]).toContain('Operations');
   });
 
   it('says what will stand here when nothing waits, and what waits for others', async () => {

@@ -6,6 +6,7 @@ import { Dialog, DialogSurface } from '@fluentui/react-components';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearCredential, getCredential, setCredential } from '../app/session.js';
 import { FocusManagerHost } from '../test/focus-manager.js';
+import { renderWithQuery } from '../test/render.js';
 import { BookDesk } from './desk.js';
 import type { DeskView } from './desk.js';
 import { DeskContext } from './desk-context.js';
@@ -14,12 +15,13 @@ import { leavePortal } from './leave.js';
 import { createPortalFetch } from './portal-fetch.js';
 import { LockScreen, PrivatePortal } from './PrivatePortal.js';
 import { ConfirmOwn, PrivateBar, PrivateNotices, SeatSwitch } from './PrivateBar.js';
+import { SavedLine } from './SavedLine.js';
 import { RefusedError, SignedOutError, UnreachableError } from './server.js';
 import type { PrivateServer } from './server.js';
 import { PortalStart } from './start.js';
 import TeamPage from './TeamPage.js';
 import { API, SmallEngine, SmallStore } from './test-portal.js';
-import { activityDetail, sizeOf } from './words.js';
+import { activityDetail, momentOf, sizeOf } from './words.js';
 
 vi.mock('@tanstack/react-router', async () =>
   (await import('../test/router-mock.js')).routerMock(),
@@ -98,7 +100,7 @@ describe('opening the portal', () => {
     const { start, engines } = starting((path) =>
       path === 'book' ? new Response(null, { status: 204 }) : Response.json(state),
     );
-    render(
+    renderWithQuery(
       <PrivatePortal start={start}>
         <p>The pages</p>
       </PrivatePortal>,
@@ -120,7 +122,7 @@ describe('opening the portal', () => {
           ? new Response(null, { status: 204 })
           : Response.json(state),
     );
-    render(
+    renderWithQuery(
       <PrivatePortal start={start}>
         <p>The pages</p>
       </PrivatePortal>,
@@ -164,7 +166,7 @@ describe('opening the portal', () => {
           ? new Response(null, { status: 204 })
           : Response.json(state),
     );
-    render(
+    renderWithQuery(
       <PrivatePortal start={start}>
         <button type="button">One record</button>
       </PrivatePortal>,
@@ -497,6 +499,78 @@ describe('while the portal is open', () => {
     expect(again).toHaveBeenCalledTimes(1);
   });
 
+  it('says on the page that changes are not saved once a second try did not get through either', async () => {
+    const trouble = {
+      kind: 'unreachable',
+      why: 'The private store does not answer.',
+      tries: 1,
+      isSave: false,
+    } as const;
+    // One try that failed is most often a moment without a connection.
+    const { unmount } = show(await deskSaying({ trouble, unsaved: 1 }), <PrivateNotices />);
+    expect(screen.queryByTestId('not-saved-yet')).toBeNull();
+    unmount();
+    const desk = await deskSaying({ trouble: { ...trouble, tries: 2 }, unsaved: 2 });
+    const again = vi.spyOn(desk, 'tryAgain').mockResolvedValue();
+    const silent = show(desk, <PrivateNotices />);
+    const notice = screen.getByTestId('not-saved-yet');
+    expect(notice).toHaveTextContent(
+      'Your last 2 changes are not saved yet and are only in this tab. The private store does not answer. Saving is tried again by itself: keep this tab open, or download a copy under Versions and team.',
+    );
+    expect(notice).not.toHaveTextContent('IT team');
+    await userEvent.click(within(notice).getByRole('button', { name: 'Try again' }));
+    expect(again).toHaveBeenCalledTimes(1);
+    silent.unmount();
+    // Where the store answers and only the save does not arrive, uploads are what is stopped.
+    show(
+      await deskSaying({ trouble: { ...trouble, tries: 2, isSave: true }, unsaved: 1 }),
+      <PrivateNotices />,
+    );
+    expect(screen.getByTestId('not-saved-yet')).toHaveTextContent(
+      `The private store can be read from here, but the last save did not reach it. Some company networks stop uploads: if this stays, ask your IT team to allow uploads to ${window.location.host}.`,
+    );
+  });
+
+  it('says nothing over the page while nothing waits to be saved', async () => {
+    const trouble = {
+      kind: 'unreachable',
+      why: 'The private store does not answer.',
+      tries: 4,
+      isSave: false,
+    } as const;
+    show(await deskSaying({ trouble, unsaved: 0 }), <PrivateNotices />);
+    expect(screen.queryByTestId('not-saved-yet')).toBeNull();
+  });
+
+  it('says under what was just added whether it is saved, and when the tab can be closed', async () => {
+    const store = new SmallStore();
+    const desk = await deskOver(store);
+    show(desk, <SavedLine />);
+    // Nothing was ever saved and nothing waits: there is nothing to say.
+    expect(screen.queryByTestId('saved-line')).toBeNull();
+    await act(async () => {
+      await desk.request(write);
+    });
+    expect(screen.getByTestId('saved-line')).toHaveTextContent(
+      'Saving to your private store. Keep this tab open until it says saved.',
+    );
+    store.reachable = false;
+    await act(() => desk.saveNow());
+    expect(screen.getByTestId('saved-line')).toHaveTextContent('Not saved yet.');
+    store.reachable = true;
+    await act(() => desk.saveNow());
+    expect(screen.getByTestId('saved-line')).toHaveTextContent(
+      /^Saved on .+\. You can close this tab\.$/,
+    );
+  });
+
+  it('says nothing about saving to who saves nothing', async () => {
+    const seat = { id: 'seat-9', name: 'Kim Reader', role: 'reader' } as const;
+    const book = { version: 3, base: 2, at: 1_000, by: 'Alex Example', note: '', bytes: 4 };
+    show(await deskSaying({ seat, book }), <SavedLine />);
+    expect(screen.queryByTestId('saved-line')).toBeNull();
+  });
+
   it('says on the page what the store refuses, how to keep the work, and tries again', async () => {
     const desk = await deskSaying({
       trouble: { kind: 'refused', message: 'The book is larger than the private store takes.' },
@@ -529,6 +603,7 @@ describe('versions and team', () => {
       revoke: vi.fn(() => Promise.resolve()),
       extend: vi.fn(() => Promise.resolve()),
       rename: vi.fn(() => Promise.resolve()),
+      nameFirm: vi.fn(() => Promise.resolve()),
       activity: vi.fn(() =>
         Promise.resolve([{ at: 5, actor: 'Robin Sample', action: 'Signed in', detail: '' }]),
       ),
@@ -553,7 +628,7 @@ describe('versions and team', () => {
     expect(desk.view.book?.version).toBe(3);
   });
 
-  it('invites a person, shows the code once, and removes access after asking', async () => {
+  it('invites a person, shows the invitation once, and removes access after asking', async () => {
     const store = people(new SmallStore());
     store.seat = { ...store.seat, role: 'owner' };
     const desk = await deskOver(store);
@@ -567,15 +642,15 @@ describe('versions and team', () => {
     await userEvent.type(screen.getAllByRole('textbox', { name: 'Name' })[0]!, 'Kim Reader');
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Role' }), 'reader');
     await userEvent.click(screen.getByRole('button', { name: 'Invite' }));
-    expect(await screen.findByTestId('new-code')).toHaveTextContent('c0de-for-kim');
+    expect(await screen.findByTestId('invitation')).toHaveTextContent('/join#c0de-for-kim');
     expect(store.invite).toHaveBeenCalledWith('Kim Reader', 'reader');
     // Kim can be given something to do at once, and before the first sign-in.
     expect(teamChanged).toHaveBeenCalledTimes(1);
     await waitFor(() => {
       expect(client.getQueryState(['people'])?.isInvalidated).toBe(true);
     });
-    await userEvent.click(screen.getByRole('button', { name: 'I have passed it on' }));
-    expect(screen.queryByText('c0de-for-kim')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'I have sent it' }));
+    expect(screen.queryByText(/c0de-for-kim/)).toBeNull();
     await userEvent.click(
       within(table).getByRole('button', { name: 'Remove access, Robin Sample' }),
     );
@@ -611,6 +686,25 @@ describe('versions and team', () => {
     expect(teamChanged).toHaveBeenCalledTimes(1);
   });
 
+  it("puts the firm's name right, at the top of every page", async () => {
+    const store = people(new SmallStore());
+    store.seat = { ...store.seat, role: 'owner' };
+    const desk = await deskOver(store);
+    show(desk, <TeamPage />);
+    const field = screen.getByRole('textbox', { name: 'Name of the firm or team' });
+    expect(field).toHaveValue('Example Capital');
+    const save = screen.getByRole('button', { name: "Save the firm's name" });
+    expect(save).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.clear(field);
+    await userEvent.type(field, ' Example Capital (Sample) ');
+    await userEvent.click(save);
+    expect(
+      await screen.findByText(/^The name is Example Capital \(Sample\) now\. Colleagues see it/),
+    ).toBeVisible();
+    expect(store.nameFirm).toHaveBeenCalledWith('Example Capital (Sample)');
+    expect(desk.view.organization).toBe('Example Capital (Sample)');
+  });
+
   /** The page of the owner, over two versions somebody else saved. */
   const ownersPage = async () => {
     const store = people(new SmallStore());
@@ -637,7 +731,7 @@ describe('versions and team', () => {
     expect(await screen.findByText(/another 30 days/)).toBeVisible();
     await user.type(screen.getAllByRole('textbox', { name: 'Name' })[0]!, 'Kim Reader');
     await user.click(await button('Invite'));
-    expect(await screen.findByText('Kim Reader can sign in with the code below.')).toBeVisible();
+    expect(await screen.findByText(/^Kim Reader is invited\. Send them/)).toBeVisible();
     expect(screen.queryByText(/another 30 days/)).toBeNull();
   });
 
@@ -718,7 +812,7 @@ describe('versions and team', () => {
     expect(screen.getByRole('button', { name: 'Go back to version 1' })).toBeVisible();
 
     await user.type(screen.getAllByRole('textbox', { name: 'Name' })[0]!, 'Kim Reader{Enter}');
-    await press('I have passed it on');
+    await press('I have sent it');
     expect(await button('Invite')).toHaveFocus();
 
     store.members.mockResolvedValue([]);
@@ -783,6 +877,7 @@ describe('versions and team', () => {
     const { store, desk, user } = await ownersPage();
     const choose = (): Promise<HTMLElement> => screen.findByLabelText(/^(?:Add|Replace) the logo/);
     expect(await choose()).toHaveAccessibleName('Add the logo');
+    expect(screen.getByRole('link', { name: 'Logos' })).toHaveAttribute('href', '/data/logos');
     expect(screen.queryByRole('button', { name: 'Take the logo away' })).toBeNull();
     await user.upload(await choose(), new File(['png'], 'first.png', { type: 'image/png' }));
     expect(
@@ -838,22 +933,38 @@ describe('versions and team', () => {
     expect(desk.view.logo?.sha).toBe('of second.png');
   });
 
-  it('says how to pass a code on when the browser does not copy it', async () => {
+  it('gives a message to send, with the link and what to do with it', async () => {
     const { user } = await ownersPage();
-    vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValueOnce(new Error('not allowed'));
+    const copy = vi
+      .spyOn(navigator.clipboard, 'writeText')
+      .mockRejectedValueOnce(new Error('not allowed'));
     await user.type(screen.getAllByRole('textbox', { name: 'Name' })[0]!, 'Kim Reader');
     await user.click(await button('Invite'));
-    await user.click(await button('Copy the code'));
-    expect(await screen.findByText(/Select the code and copy it yourself/)).toBeVisible();
-    await user.click(await button('Copy the code'));
+    const shown = await screen.findByTestId('invitation');
+    await user.click(await button('Copy the invitation'));
+    expect(await screen.findByText(/Select the invitation and copy it yourself/)).toBeVisible();
+    await user.click(await button('Copy the invitation'));
     expect(await button('Copied')).toBeVisible();
-    expect(screen.queryByText(/Select the code and copy it yourself/)).toBeNull();
+    expect(screen.queryByText(/Select the invitation and copy it yourself/)).toBeNull();
+    const text = copy.mock.lastCall?.[0] ?? '';
+    expect(shown.textContent).toContain(text);
+    expect(text).toMatch(/^Hello Kim Reader,/);
+    // On a line of its own, so that a mail program makes a link of the whole of it.
+    expect(text.split('\n')).toContain(`${window.location.origin}/join#c0de-for-kim`);
+    expect(text).toMatch(/1\. .*\n2\. .*authenticator app.*\n3\. .*six digits/);
+    expect(text).toContain(`It works until ${momentOf(2_000)}`);
   });
 
   it('names roles, people and room in its own words', async () => {
     expect(activityDetail('Robin Sample · reader')).toBe('Robin Sample, viewer');
     expect(activityDetail('Robin Sample')).toBe('Robin Sample');
-    expect([0, 1, 3 * 1024 * 1024].map(sizeOf)).toEqual(['0 KB', '1 KB', '3.0 MB']);
+    expect([0, 1, 3 * 1024 ** 2, 1023 * 1024 ** 2, 4 * 1024 ** 3].map(sizeOf)).toEqual([
+      '0 KB',
+      '1 KB',
+      '3.0 MB',
+      '1023.0 MB',
+      '4.0 GB',
+    ]);
     const store = people(new SmallStore());
     store.seat = { ...store.seat, role: 'owner' };
     const [robin] = await store.members();
@@ -909,6 +1020,7 @@ describe('versions and team', () => {
       'Saved versions',
       'People with access',
       'Your name',
+      "Your firm's name",
       "Your firm's logo",
       'Access and sign-in activity',
     ]);

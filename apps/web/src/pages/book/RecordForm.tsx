@@ -9,7 +9,7 @@ import { taxonomyQuery } from '../../app/queries.js';
 import { FoldedPart } from '../../components/FoldedPart.js';
 import { termsOf } from '../pipeline/pipeline.js';
 import { AnswerButtons } from './AnswerButtons.js';
-import { partyWord, valueText } from './book.js';
+import { currencyOf, partyWord, valueText } from './book.js';
 import { FieldInput } from './FieldInput.js';
 import { useFormStart } from './form-start.js';
 import { LONG_TEXTS, readTyped } from './form-values.js';
@@ -100,7 +100,7 @@ function RecordField({
   const hint = ((): string | undefined => {
     if (record !== null && typed !== start) {
       if (start === '') return 'Nothing was on record.';
-      const was = valueText(field, record.values[field.key], record.values.currency ?? null);
+      const was = valueText(field, record.values[field.key], currencyOf(record));
       return isDateOfFigures(kind, field) && typed !== ''
         ? `The figures at ${was} stay on record. Give the ones at this date.`
         : `Was ${was}.`;

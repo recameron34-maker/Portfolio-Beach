@@ -22,7 +22,7 @@ import type {
   DecisionList,
   IcVoteBody,
   OfferLogQuery,
-  PaperKind,
+  DealPaperKind,
   PaperPartBody,
   SplitBody,
   SplitCommandBody,
@@ -137,7 +137,7 @@ export const dealCommand = {
     path: at(id, 'paper-parts', part),
     body,
   }),
-  sendPaper: (id: string, kind: PaperKind): DealCommand => post(id, at(id, 'papers'), { kind }),
+  sendPaper: (id: string, kind: DealPaperKind): DealCommand => post(id, at(id, 'papers'), { kind }),
 };
 
 /** What a command on a deal can change besides what stands beside it. */
@@ -194,7 +194,7 @@ const fileAt = (path: string, fallbackName: string): MadeFile<NamedFile> => ({
   },
 });
 
-export const paperDraft = (id: string, kind: PaperKind): MadeFile<NamedFile> =>
+export const paperDraft = (id: string, kind: DealPaperKind): MadeFile<NamedFile> =>
   fileAt(
     withFilters(at(id, 'papers', 'draft'), { kind }),
     kind === 'committee' ? 'committee-paper-draft.docx' : 'first-look-draft.pptx',

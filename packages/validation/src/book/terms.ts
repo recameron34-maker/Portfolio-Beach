@@ -1,4 +1,5 @@
 import { foldAccents } from '../linking.js';
+import { typeByWords } from './flow-words.js';
 import { withoutItsNumber } from './numbered-types.js';
 import type { BookLists } from './reading.js';
 
@@ -296,6 +297,19 @@ export function termOf(text: string, words: TermWords, key = termKey(text)): Ter
   const [first, ...others] = parts.map((part) => words.get(termKey(part)));
   if (first === undefined) return null;
   return others.every((term) => term?.code === first.code) ? first : null;
+}
+
+/**
+ * The same for a cell that stands under a type: a payment is known by the words its name is put
+ * together from too, as "Partial exit" is. Whether a column holds types is no guess of that sort.
+ */
+export function valueNamed(text: string, words: TermWords): Term | null {
+  const term = termOf(text, words);
+  const [any] = words.values();
+  if (term !== null || any?.code.startsWith('flow_type.') !== true) return term;
+  const key = termKey(text);
+  const code = typeByWords(withoutItsNumber(key) ?? key);
+  return [...words.values()].find((one) => one.code === code) ?? null;
 }
 
 /** The longest key an answer goes back under (`bookSheetChoice.fixed`). */

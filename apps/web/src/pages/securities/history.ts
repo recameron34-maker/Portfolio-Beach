@@ -1,5 +1,6 @@
 import type { SecurityClassRead, SecurityHolding } from '@pb/contracts';
 import { bookField, bookFieldsOf, SECURITY_TERM_OF } from '@pb/validation';
+import type { BookField } from '@pb/validation';
 import { dayOf as dayOfMoment } from '../../lib/day.js';
 import { formatDate, labelOf } from '../../lib/format.js';
 import { isTerm, termText } from './terms.js';
@@ -90,8 +91,20 @@ function replacedBy(version: Version, all: readonly Version[]): Version | undefi
   );
 }
 
-/** What a version says that was not so before it. */
-function changesOf(version: Version, all: readonly Version[], classes: Named): Change[] {
+/**
+ * What a version says that was not so before it. A price is written in the currency of the
+ * position by `inWords`; what a person typed stays as it was typed.
+ */
+function changesOf(
+  version: Version,
+  all: readonly Version[],
+  classes: Named,
+  inWords: (text: string) => string,
+): Change[] {
+  const textOf = (field: BookField, value: Parameters<typeof termText>[1]): string | null => {
+    const text = termText(field, value, classes);
+    return text === null ? null : inWords(text);
+  };
   const replaced = replacedBy(version, all);
   // Terms from a new day change what the ones before them said, term by term: the latest day first.
   const before = all
@@ -100,11 +113,11 @@ function changesOf(version: Version, all: readonly Version[], classes: Named): C
   const terms = bookFieldsOf('security').flatMap((field) => {
     if (!isTerm(field.key)) return [];
     const term = SECURITY_TERM_OF[field.key];
-    const is = termText(field, version.terms[term], classes);
+    const is = textOf(field, version.terms[term]);
     // A term this version does not speak of is as it was, unless it took one out of what it replaced.
     if (is === null && replaced === undefined) return [];
     const said = replaced ?? before.find((one) => one.terms[term] !== null);
-    return change(field.label, said ? termText(field, said.terms[term], classes) : null, is);
+    return change(field.label, said ? textOf(field, said.terms[term]) : null, is);
   });
   const day =
     replaced === undefined
@@ -140,14 +153,18 @@ function rightChanges(right: Right, all: readonly Right[]): Change[] {
 }
 
 /** Every version of a class's terms and of its rights, the latest first, with what each changed. */
-export function classHistory(read: SecurityClassRead, classes: Named): Told[] {
+export function classHistory(
+  read: SecurityClassRead,
+  classes: Named,
+  inWords: (text: string) => string = (text) => text,
+): Told[] {
   const told = [
     ...read.versions.map((version) => ({
       at: version.approvedAt,
       one: {
         ...lineOf(version),
         what: `Terms from ${formatDate(dayOf(version))}`,
-        changes: changesOf(version, read.versions, classes),
+        changes: changesOf(version, read.versions, classes, inWords),
       },
     })),
     ...read.rights.map((right) => ({

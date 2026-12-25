@@ -39,6 +39,8 @@ export interface BookGrid {
   hidden?: { sheet: boolean; rows: readonly number[]; columns: readonly string[] } | undefined;
   /** Merged ranges ("A5:A9"). Only the first cell of one holds its value. */
   merged?: readonly string[] | undefined;
+  /** What rows held whose words were the first halves of the names under them, by row, zero-based. */
+  halves?: ReadonlyMap<number, string> | undefined;
 }
 
 /** The lists a coded value is chosen from: core.taxonomy_term, active terms, by domain. */
@@ -51,6 +53,8 @@ export interface BookReadInput {
   lists: BookLists;
   /** The currency of the book, taken only when neither the file nor the person names one, and said so. */
   bookCurrency: string;
+  /** The day it is at the firm: what is dated after it has not happened yet. Not given, nothing is ahead. */
+  today?: string | undefined;
   limits: { maxRows: number };
 }
 
@@ -66,6 +70,27 @@ export interface BookReadRow {
   /** The words each value was read from, by field key, where its place is a page and not a cell. */
   words?: Readonly<Record<string, string>>;
   findings: BookFinding[];
+  /** Set where nothing in the file says what currency its amounts are in. */
+  unsaid?: UnsaidCurrency;
+}
+
+/**
+ * What the reader did with a row whose currency the file leaves open. It knows the file alone, and
+ * what a row is about is in one currency (docs/08 section 19, rule 19.1): the record settles it.
+ */
+export interface UnsaidCurrency {
+  /** It took the currency of the book, or that of the other rows for a blank cell, or it asks. */
+  by: 'book' | 'blank' | 'asked';
+  /**
+   * What the file does name: the currency of the other rows, or the one that a name on the row or
+   * another sheet gives the investment, which its amounts need not be in.
+   */
+  named?: string | undefined;
+  /**
+   * The cell of a total that the row adds up to with others: nobody adds euros to dollars, so all
+   * of them are in one currency.
+   */
+  total?: string | undefined;
 }
 
 export interface BookFileReading {

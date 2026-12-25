@@ -252,6 +252,25 @@ describe('clients page and client look-through', () => {
     expect(() => clientList.parse(clientListFixture())).not.toThrow();
   });
 
+  it('names a prospect with the way to its page, and gives it no card of figures', async () => {
+    const list = clientListFixture();
+    const [client] = list.items;
+    if (client === undefined) throw new Error('there is a client');
+    const none = { ...client, vehicles: [], ownCommitments: [] };
+    const items = [
+      client,
+      { ...none, id: '10000000-0000-4000-8000-000000000052', status: 'client_status.prospect' },
+      // A client without a commitment yet is a client.
+      { ...none, id: '10000000-0000-4000-8000-000000000053', status: 'client_status.client' },
+    ];
+    mockApi({ '/api/v1/clients': { body: { ...list, items } } });
+    render(withQueries(<ClientsPage />));
+    expect(await screen.findByTestId('clients-asof')).toHaveTextContent('2 entitled clients');
+    expect(document.querySelectorAll('section[data-testid^="client-1000"]')).toHaveLength(2);
+    const others = screen.getByTestId('clients-without-figures');
+    expect(others).toHaveTextContent('Prospects and former clients: Client Alpha Pension.');
+  });
+
   it('renders a card per client with tiles and the vehicle table', async () => {
     mockApi({ '/api/v1/clients': { body: clientListFixture() } });
     render(withQueries(<ClientsPage />));
@@ -313,6 +332,38 @@ describe('clients page and client look-through', () => {
       "Shares are the vehicle's pooled figures times the client's ownership percentage.",
     );
     expect(card.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('is in US dollars, and says which vehicle is kept in another currency and what waits for a rate', async () => {
+    const list = clientListFixture();
+    const [client] = list.items;
+    const [first, second] = client?.vehicles ?? [];
+    if (client === undefined || first === undefined || second === undefined)
+      throw new Error('the fixture has two vehicles');
+    const day = [{ currency: 'EUR', days: ['2025-06-30'] }];
+    const vehicles = [
+      {
+        ...first,
+        commitment: null,
+        converted: { from: 'EUR', open: ['committed' as const], ratesMissing: day },
+      },
+      second,
+    ];
+    const totals = { ...client.totals, commitment: null };
+    mockApi({
+      '/api/v1/clients': { body: { ...list, items: [{ ...client, vehicles, totals }] } },
+    });
+    render(withQueries(<ClientsPage />));
+    expect(await screen.findByTestId('clients-asof')).toHaveTextContent('In US dollars');
+    const card = screen.getByTestId('client-10000000-0000-4000-8000-000000000051');
+    const [, row] = within(card).getAllByRole('row');
+    expect(row).toHaveTextContent('Co invest fund. Kept in EUR');
+    expect(within(row!).getAllByRole('cell')[1]).toHaveTextContent(
+      '- No exchange rate for EUR on Jun 30, 2025',
+    );
+    const total = within(card).getByRole('group', { name: 'Commitment' });
+    expect(total).toHaveTextContent(/-/);
+    expect(total).toHaveTextContent('no exchange rate for EUR on Jun 30, 2025');
   });
 
   it('says which positions leave a share open, not that the client has none', async () => {

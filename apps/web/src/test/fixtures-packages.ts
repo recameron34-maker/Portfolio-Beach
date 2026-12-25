@@ -385,6 +385,48 @@ export function realizedContentFixture(): ReportPackageContent {
   };
 }
 
+/**
+ * The content of a package in euros that holds a position kept in pounds (version 6, decision 0041
+ * D26): INV-0001 at a rate for each of its days, or with what was paid in waiting for one.
+ */
+export function currencyContentFixture(waits = false): ReportPackageContent {
+  const content = realizedContentFixture();
+  const [held, ...rest] = content.lines as [ReportPackageLine, ...ReportPackageLine[]];
+  const rate = (currency: string, day: string, dollars: string) => ({
+    currency,
+    day,
+    date: day,
+    dollars,
+  });
+  return {
+    ...content,
+    contentVersion: 6,
+    currency: 'EUR',
+    statistics: [],
+    lines: [
+      {
+        ...held,
+        ...(waits ? { contributions: null, gainLoss: null } : {}),
+        exchange: {
+          from: 'GBP',
+          rates: [
+            rate('EUR', PKG_PRIOR_PERIOD, '1.08'),
+            rate('GBP', PKG_PRIOR_PERIOD, '1.29'),
+            rate('EUR', PKG_PERIOD, '1.17'),
+            rate('GBP', PKG_PERIOD, '1.37'),
+          ],
+          open: waits ? [{ figure: 'contributions', why: 'no_rate' }] : [],
+          ratesMissing: waits ? [{ currency: 'GBP', days: ['2025-05-14'] }] : [],
+          note: waits
+            ? 'Kept in GBP. Not calculable in EUR, for want of an exchange rate for GBP on May 14, 2025: contributions and gain or loss.'
+            : 'Kept in GBP and shown in EUR at the exchange rates on record.',
+        },
+      },
+      ...rest,
+    ],
+  };
+}
+
 /** The override of INV-0002's box, set by investor relations before the run, as the detail lists it. */
 export function packageOverrideFixture(
   overrides: Partial<ReportPackageOverride> = {},
@@ -434,6 +476,7 @@ export function packageClientsFixture(): ClientList {
   ): ClientList['items'][number] => ({
     id,
     name,
+    status: null,
     reportingBases,
     reportingCadence: 'quarterly',
     vehicles: [

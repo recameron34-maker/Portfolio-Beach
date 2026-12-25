@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { Dropdown, Field as FluentField, Option } from '@fluentui/react-components';
+import { isRelationKind } from '@pb/contracts';
 import type { BookChoices, BookKind, BookSheet } from '@pb/contracts';
 import { BOOK_KIND_ORDER, BOOK_KIND_SPECS } from '@pb/validation';
 import { isBookKind, isSheetLeftOut, PAPER_KINDS, paperWord } from './book.js';
@@ -29,6 +30,9 @@ export function KindChoice({
     : sheet.use && sheet.kind !== null
       ? sheet.kind
       : LEAVE_OUT;
+  // What investor relations keeps is known by the sheets of its own workbook, and offered there.
+  const isOffered = (kind: BookKind): boolean =>
+    !isRelationKind(kind) || (sheet.kind !== null && isRelationKind(sheet.kind));
   const wordsOf = (kind: BookKind): string =>
     paper ? paperWord(kind) : BOOK_KIND_SPECS[kind].plural;
   const words = isBookKind(value) ? wordsOf(value) : LEAVE_OUT_WORDS;
@@ -46,7 +50,7 @@ export function KindChoice({
         }}
       >
         <Option value={LEAVE_OUT}>{LEAVE_OUT_WORDS}</Option>
-        {(paper ? PAPER_KINDS : BOOK_KIND_ORDER).map((kind) => (
+        {(paper ? PAPER_KINDS : BOOK_KIND_ORDER.filter(isOffered)).map((kind) => (
           <Option key={kind} value={kind}>
             {wordsOf(kind)}
           </Option>

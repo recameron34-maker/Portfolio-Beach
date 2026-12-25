@@ -407,6 +407,8 @@ describe('the frame around every page', () => {
     expect(stampsBesideTheName()).toEqual(['24', '24']);
     expect(within(drawer).getByRole('navigation', { name: 'Main' })).toBeInTheDocument();
     expect(drawer).toHaveTextContent('synthetic data only');
+    // The bar has no room for it on a phone (decision 0045).
+    expect(within(drawer).getByRole('button', { name: 'Text size' })).toBeInTheDocument();
     expect(screen.getAllByRole('navigation', { name: 'Main' })).toHaveLength(1);
     expect(screen.getAllByRole('status')).toHaveLength(1);
     expect(within(drawer).queryByRole('status')).toBeNull();

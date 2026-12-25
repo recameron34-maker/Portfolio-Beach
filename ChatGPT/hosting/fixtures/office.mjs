@@ -6,6 +6,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 // The page's own half, as the browser runs it.
 import { PrivateServer } from '../../../apps/web/src/private/server.ts';
+import { quickStore } from '../quick.mjs';
 import { createHandler } from '../routes.mjs';
 import { timeCode } from '../team/auth.mjs';
 import { TeamBook } from '../team/store.mjs';
@@ -40,9 +41,10 @@ function putBack({ tables, values }, sqlite, kept) {
 
 /**
  * The Worker's handler over the real store, with the site's files as a list of names. `held` is a
- * store written before (fixtures/earlier-portal.json), with the key of its owner.
+ * store written before (fixtures/earlier-portal.json), with the key of its owner. `lab` is the
+ * short password the owner has given the Lab, which is kept in a store of its own.
  */
-export function office({ held } = {}) {
+export function office({ held, lab, look } = {}) {
   const sqlite = new DatabaseSync(':memory:');
   const kept = new Map();
   if (held) putBack(held, sqlite, kept);
@@ -79,6 +81,15 @@ export function office({ held } = {}) {
     },
   });
   const owner = held?.signIn.ownerCode ?? randomBytes(32).toString('base64url');
+  const labKept = new Map();
+  const labStore = {
+    get: (key) => structuredClone(labKept.get(key)),
+    put: (key, value) => labKept.set(key, structuredClone(value)),
+    delete: (key) => labKept.delete(key),
+  };
+  /** Gives the Lab a short password, as its owner does there. */
+  const setLab = (code) =>
+    quickStore(labStore, { operation: 'prepare', verifier: files.verifier, code });
   const outside = [];
   /** Whether the store answers at all. */
   const line = { down: false };
@@ -86,11 +97,14 @@ export function office({ held } = {}) {
     PE_ADMIN_DIGEST: digest(owner),
     PE_TEAM: {
       getByName(name) {
-        assert.equal(name, 'pe-office-v1');
+        assert.ok(['pe-office-v1', 'owner-quick-v1'].includes(name), name);
         return {
           async fetch(url, init) {
             if (line.down) throw new Error('The store is being moved.');
-            return store.fetch(new Request(url, init));
+            if (name === 'pe-office-v1') return store.fetch(new Request(url, init));
+            if (lab !== undefined && !labKept.size && !line.lab) await setLab(lab);
+            line.lab = true;
+            return Response.json(await quickStore(labStore, JSON.parse(init.body)));
           },
         };
       },
@@ -108,10 +122,13 @@ export function office({ held } = {}) {
       },
     },
   };
-  const handle = createHandler((request) => {
-    outside.push(new URL(request.url).pathname);
-    return new Response('the public site');
-  }, files);
+  const handle = createHandler(
+    (request) => {
+      outside.push(new URL(request.url).pathname);
+      return new Response('the public site');
+    },
+    { ...files, ...look },
+  );
   const ask = (method, path, { cookie, headers = {}, body } = {}) =>
     handle(
       new Request(site + path, {
@@ -162,7 +179,7 @@ export function office({ held } = {}) {
       body: JSON.stringify(input),
     });
   const close = () => sqlite.close();
-  return { ask, form, post, signIn, owner, env, outside, line, sqlite, close };
+  return { ask, form, post, signIn, setLab, owner, env, outside, line, sqlite, close };
 }
 
 /** The full portal's calls as a browser sends them: with the sign-in it holds at that moment. */

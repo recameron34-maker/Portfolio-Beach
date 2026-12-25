@@ -1,15 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type {
   BookChoices,
   BookFile,
   BookLink,
   BookRow,
+  IntakeFile,
   UnderwritingWaitingCase,
 } from '@pb/contracts';
 import { setCredential } from '../../app/session.js';
-import { mockBookApi } from '../../test/book-api.js';
+import { fileNamed, mockBookApi } from '../../test/book-api.js';
 import type { BookApi } from '../../test/book-api.js';
 import { sentPosts, sentRequests } from '../../test/fixtures-valuations.js';
 import { renderWithQuery } from '../../test/render.js';
@@ -17,6 +18,7 @@ import { waitingFixture } from '../monitoring/fixtures.js';
 import { arriveWith } from './arrival.js';
 import { changesLocked } from './book.js';
 import { FileTakenInPage } from './FileTakenIn.js';
+import { forgetHeldFiles, holdFiles, markTaken, useHeldFiles } from './held-files.js';
 import { STAND_IN_FILES } from './test-api.js';
 
 const at = vi.hoisted(() => ({ id: '' }));
@@ -67,6 +69,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  forgetHeldFiles();
   vi.restoreAllMocks();
   window.sessionStorage.clear();
   Reflect.deleteProperty(navigator, 'pdfViewerEnabled');
@@ -82,10 +85,66 @@ describe('A file taken in', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Add 41 rows' }));
     expect(await screen.findByText('41 rows added to the book.')).toBeInTheDocument();
     expect(commands()).toEqual([{ command: 'approve' }]);
-    expect(buttons()).toEqual(['Turn down 1 row']);
-    expect(screen.getByTestId('left-to-settle')).toHaveTextContent(
-      '1 row is left to settle. Add the file again, answer what it asks, and it is added.',
+    // Nothing is left to press in a hurry: what waits is said with what settles it.
+    expect(screen.queryByTestId('file-commands')).toBeNull();
+    const left = screen.getByTestId('left-to-settle');
+    expect(left).toHaveTextContent(
+      /1 row waits for an answer.*What could be added is in the book and works without it\./,
     );
+    expect(left).toHaveTextContent(
+      'To settle it, add the same file again: it asks what it has to know, and nothing that is in the book is added twice.',
+    );
+    expect(within(left).getByRole('link', { name: 'Add the file again' })).toHaveAttribute(
+      'href',
+      '/data/add',
+    );
+    expect(screen.getByTestId('what-next')).toHaveTextContent(
+      'Next: compare the totals with your own books, see what is missing, or add the next file.',
+    );
+  });
+
+  it('leads back to the file while it waits in this tab, and says nothing of adding it again', async () => {
+    const file = await open(STAND_IN_FILES.holdings, { first: approveAll });
+    expect(screen.queryByRole('link', { name: 'Settle it' })).toBeNull();
+    act(() => holdFiles([fileNamed(STAND_IN_FILES.holdings)]));
+    const [held] = renderHook(() => useHeldFiles()).result.current;
+    if (held === undefined) throw new Error('the file waits here');
+    act(() => markTaken(held.key, { id: file.id, rows: file.rows }));
+    const left = screen.getByTestId('left-to-settle');
+    expect(await within(left).findByRole('link', { name: 'Settle it' })).toHaveAttribute(
+      'href',
+      `/data/add/${held.key}`,
+    );
+    expect(left).not.toHaveTextContent('add the same file again');
+  });
+
+  it('gives the rows to settle as a list, and turns them down only when somebody means to', async () => {
+    const file = await open(STAND_IN_FILES.holdings, { first: approveAll });
+    const left = screen.getByTestId('left-to-settle');
+    await userEvent.click(within(left).getByRole('button', { name: 'Download: Rows to settle' }));
+    await waitFor(() => expect(left).toHaveTextContent(/1 row/));
+    await waitFor(() =>
+      expect(sentPosts().find(([path]) => path.endsWith('/exports'))?.[1]).toMatchObject({
+        list: 'file.left',
+        rows: 1,
+        record: file.id,
+      }),
+    );
+    await userEvent.click(within(left).getByRole('button', { name: 'Turn it down' }));
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.type(within(dialog).getByRole('textbox'), 'It belongs to nobody.');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Turn down 1 row' }));
+    expect(await screen.findByText('1 row turned down.')).toBeInTheDocument();
+    expect(screen.queryByTestId('left-to-settle')).toBeNull();
+  });
+
+  it('says that rows which can be added wait beside those that cannot', async () => {
+    await open(STAND_IN_FILES.holdings);
+    expect(screen.getByTestId('left-to-settle')).toHaveTextContent(
+      /1 row waits for an answer.*The others can be added without it\./,
+    );
+    // Nothing of the file is in the book yet, so nothing comes after it.
+    expect(screen.queryByTestId('what-next')).toBeNull();
   });
 
   it('opens with what was just done, and reads it out', async () => {
@@ -225,7 +284,7 @@ describe('A file taken in', () => {
     const file = await open(STAND_IN_FILES.holdings, { first: approveAll });
     const flagged = file.rows.filter((row) => row.status === 'flagged').map((row) => row.id);
     expect(flagged).toHaveLength(1);
-    await userEvent.click(screen.getByRole('button', { name: 'Turn down 1 row' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Turn it down' }));
     const dialog = await screen.findByRole('dialog');
     const confirm = within(dialog).getByRole('button', { name: 'Turn down 1 row' });
     await userEvent.click(confirm);
@@ -236,9 +295,10 @@ describe('A file taken in', () => {
     expect(commands()).toEqual([
       { command: 'reject', rowIds: flagged, reason: 'The fund was named by mistake' },
     ]);
-    // Nothing is left to do: the buttons go, and what was done has the focus.
-    await waitFor(() => expect(screen.queryByTestId('file-commands')).toBeNull());
-    expect(screen.getByText('1 row turned down.').closest('[role="status"]')).toHaveFocus();
+    // Nothing is left to do: what waited goes, and what was done has the focus.
+    await waitFor(() => expect(screen.queryByTestId('left-to-settle')).toBeNull());
+    const done = screen.getByText('1 row turned down.').closest('[role="status"]');
+    await waitFor(() => expect(done).toHaveFocus());
   });
 
   it('leaves a change of a locked value for an approver and says which role that is', async () => {
@@ -402,6 +462,46 @@ describe('A file taken in', () => {
     );
   });
 
+  it('has the totals of a large file behind one line, which opens by itself once one differs', async () => {
+    const many = (file: BookFile): BookFile => ({
+      ...file,
+      rows: Array.from({ length: 301 }, (_, at): BookRow => {
+        const row = file.rows[at % file.rows.length];
+        if (row === undefined) throw new Error('the file has rows');
+        const id = `00000000-0000-4000-8000-${String(at).padStart(12, '0')}`;
+        return { ...row, id, row: at + 2 };
+      }),
+    });
+    /** The file as it is kept each time it is asked for, with its rows many times over. */
+    const large = (file: BookFile): void => {
+      const path = `/api/v1/book/files/${file.id}`;
+      api.once(new RegExp(`/book/files/${file.id}$`), () => {
+        const kept = api.answer('GET', path)?.body as BookFile;
+        large(file);
+        return { status: 200, body: many(kept) };
+      });
+    };
+    const { id } = await open(STAND_IN_FILES.holdings, { first: large });
+    api.once(/\/totals$/, () => {
+      const totals = [{ sheet: 'Holdings', measure: 'rows', given: '42' }];
+      const kept = api.answer('POST', `/api/v1/book/files/${id}/totals`, { totals });
+      return { status: 200, body: many(kept?.body as BookFile) };
+    });
+    const folded = screen.getByTestId('folded-totals');
+    expect(folded).not.toHaveAttribute('open');
+    expect(folded).toHaveTextContent('Control totals');
+    await userEvent.click(within(folded).getByText('Control totals', { selector: 'summary *' }));
+    const rows = within(folded).getByRole('textbox', { name: 'Holdings, Rows should be' });
+    await userEvent.type(rows, '42{Enter}');
+    // It stays where it was typed, for whoever goes on to the next line.
+    expect(rows).toBeInTheDocument();
+    expect(folded).toHaveAttribute('open');
+    cleanup();
+    // Whoever comes back finds it open while it differs.
+    renderWithQuery(<FileTakenInPage />);
+    expect(await screen.findByTestId('folded-totals')).toHaveAttribute('open');
+  });
+
   it('says that a total is not kept, and puts back what was there', async () => {
     await open(STAND_IN_FILES.holdings);
     api.once(/\/totals$/, () => ({
@@ -558,9 +658,9 @@ describe('A file taken in', () => {
     await open(STAND_IN_FILES.holdings);
     await userEvent.click(screen.getByRole('button', { name: 'Add 41 rows' }));
     await waitFor(() => expect(status()).toHaveTextContent('41 rows added to the book.'));
-    // One is left to settle, so there is a command still, though not the one that had the focus.
-    expect(buttons()).toEqual(['Turn down 1 row']);
-    expect(status()).toHaveFocus();
+    // One is left to settle, and it can wait: the bar with the button that had the focus is gone.
+    expect(screen.queryByTestId('file-commands')).toBeNull();
+    await waitFor(() => expect(status()).toHaveFocus());
   });
 
   it('goes back to the button that asked for a reason, in the panel of a row too', async () => {
@@ -621,7 +721,7 @@ describe('A file taken in', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Add 41 rows' }));
     await waitFor(() => expect(status()).toHaveTextContent('41 rows added to the book.'));
     api.connect(false);
-    await userEvent.click(screen.getByRole('button', { name: 'Turn down 1 row' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Turn it down' }));
     const dialog = await screen.findByRole('dialog');
     await userEvent.type(within(dialog).getByRole('textbox'), 'The fund was named by mistake');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Turn down 1 row' }));
@@ -635,7 +735,7 @@ describe('A file taken in', () => {
 
   it('leads on from what was left to settle to the file as it was taken in later', async () => {
     const file = await open(STAND_IN_FILES.holdings, { first: approveAll });
-    expect(screen.getByTestId('left-to-settle')).toHaveTextContent('Add the file again');
+    expect(screen.getByTestId('left-to-settle')).toHaveTextContent('add the same file again');
     cleanup();
     const later = api.answer('POST', '/api/v1/book/files', {
       fileName: STAND_IN_FILES.holdings,
@@ -645,7 +745,7 @@ describe('A file taken in', () => {
     renderWithQuery(<FileTakenInPage />);
     const left = await screen.findByTestId('left-to-settle');
     await waitFor(() => expect(left).toHaveTextContent('A file of this name was taken in later.'));
-    expect(left).not.toHaveTextContent('Add the file again');
+    expect(left).not.toHaveTextContent('add the same file again');
     expect(within(left).getByRole('link', { name: 'Open the later one' })).toHaveAttribute(
       'href',
       `/data/files/${later.id}`,
@@ -691,6 +791,36 @@ describe('A file taken in', () => {
           'Whether its rows are the ones here could not be looked up: compare the two before you add them.',
         ),
       { timeout: 3000 },
+    );
+  });
+
+  it('tells so of a file of which a part was taken back, and counts what stayed of it', async () => {
+    const first = takeAgain(STAND_IN_FILES.flows, {});
+    approveAll(first);
+    const again = takeAgain(STAND_IN_FILES.flows, {
+      sheets: [{ sheet: STAND_IN_FILES.flows, use: true, scale: '1000' }],
+    });
+    const list = api.answer('GET', '/api/v1/intake/files?source=book')?.body as {
+      items: IntakeFile[];
+    };
+    const items = list.items.map((file) =>
+      file.id === first.id ? { ...file, outcome: 'partly_taken_back' } : file,
+    );
+    api.once(/intake\/files/, () => ({ status: 200, body: { ...list, items } }));
+    const then = api.answer('GET', `/api/v1/book/files/${first.id}`)?.body as BookFile;
+    // Three of those it added stayed, and what was on record before it came is there as well.
+    const added = then.rows.filter(({ effect }) => effect === 'new');
+    const gone = new Set(added.slice(3).map(({ id }) => id));
+    const rows = then.rows.map((row) => (gone.has(row.id) ? { ...row, takenBack: true } : row));
+    api.once(new RegExp(`/book/files/${first.id}$`), () => ({
+      status: 200,
+      body: { ...then, rows },
+    }));
+    at.id = again.id;
+    api.signIn(['approver']);
+    renderWithQuery(<FileTakenInPage />);
+    expect(await screen.findByTestId('added-from-another')).toHaveTextContent(
+      `If this is the same file, read another way, ${198 - gone.size} of the rows here are in the book already: added again, they would be there twice.`,
     );
   });
 

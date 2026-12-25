@@ -36,6 +36,7 @@ import {
   raiseWhen,
   vehiclesTakingPart,
 } from '@pb/workflows';
+import { BOOK_CURRENCY } from '../../lib/currency-words.js';
 import { dayOf } from '../../lib/day.js';
 import { jsonResponse, problem } from '../problems.js';
 import { ensureClosings, ensureOpportunities, readFullest } from '../state.js';
@@ -298,14 +299,16 @@ export const comingBackRoute = defineSimRoute({
       asOf,
       soonMonths,
       items: fundsComingBack(funds, open)
-        .filter(({ fund }) => fund.ourCommitment !== null)
-        .map(({ fund, nextDeal }) => ({
+        .flatMap(({ fund, nextDeal }) =>
+          fund.ourCommitment === null ? [] : [{ fund, nextDeal, amount: fund.ourCommitment }],
+        )
+        .map(({ fund, nextDeal, amount }) => ({
           ...saidOf(fund.id),
           fund: { id: fund.id, name: fund.name },
           vintage: fund.vintage,
           sponsor: { id: fund.sponsorId, name: fund.sponsorName },
-          ourCommitment: fund.ourCommitment,
-          currency: fund.currency,
+          // The made-up book commits in its own currency alone.
+          ourCommitments: [{ currency: BOOK_CURRENCY, amount }],
           when: raiseWhen(fund.nextRaiseOn, asOf, soonMonths),
           lastDecision: last.get(fund.id) ?? null,
           nextDeal,

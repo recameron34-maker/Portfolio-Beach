@@ -186,6 +186,20 @@ describe('weekly values file', () => {
     expect(screen.queryByTestId('weekly-hidden-rows')).not.toBeInTheDocument();
   });
 
+  it('writes a value in the currency its position is kept in, and what is no number as the file has it', async () => {
+    const detail = weeklyFileDetailFixture();
+    const rows = detail.rows.map((row) => ({ ...row, currency: 'EUR' }));
+    mockApi(
+      routes(['operations'], { [detailPath(WEEKLY_FILE_ID.update)]: ok({ ...detail, rows }) }),
+    );
+    renderWithQuery(<WeeklyFilePage />);
+    await screen.findByTestId('weekly-banner');
+    const moved = rowOf('Silverline Staffing Holdings');
+    expect(within(moved).getByText('EUR 21,630,000.00')).toBeInTheDocument();
+    expect(within(moved).getByText('EUR 21,000,000.00')).toBeInTheDocument();
+    expect(screen.getByRole('table', { name: 'Staged weekly values' })).not.toHaveTextContent('$');
+  });
+
   it('says when the import that led here staged nothing new, and shows a refused file with no rows', async () => {
     mockApi(routes());
     setSearch({ duplicate: true });

@@ -72,6 +72,34 @@ describe('facts about the investments on several sheets', () => {
     expect(sheetOf(reading, 'Deal terms').rowCount).toBe(3);
   });
 
+  it('give an investment without figures the currency one of them names', () => {
+    const paidOut = drawnSheet(
+      'Dates',
+      `
+Company | Vehicle | Investment date | Exit date | Distributions
+Trial Pine Holdings | Sample Beach Co-Invest I | 2019-03-31 | 2023-10-31 | 9000000
+`,
+    );
+    const terms = drawnSheet(
+      'Deal terms',
+      `
+Company | Vehicle | Deal type | Currency
+Trial Pine Holdings | Sample Beach Co-Invest I | Co-Invest | EUR
+`,
+    );
+    const reading = readSheets([paidOut, terms]);
+    expect(rowLines(reading)).toEqual([
+      '2 holding: company Trial Pine Holdings A2, vehicle Sample Beach Co-Invest I B2, entryDate 2019-03-31 C2, exitDate 2023-10-31 D2, currency EUR Deal terms!D2, dealType deal_type.co_invest_equity Deal terms!C2',
+    ]);
+    // It is said, so nothing is left open.
+    expect(reading.rows.map(({ unsaid }) => unsaid)).toEqual([undefined]);
+    // Where no sheet says it, the vehicle or the book does.
+    const silent = readSheets([paidOut]);
+    expect(silent.rows.map(({ values, unsaid }) => [values.currency, unsaid])).toEqual([
+      ['USD', { by: 'book' }],
+    ]);
+  });
+
   it('that say two things: the first is kept, and the row says so', () => {
     const more = drawnSheet(
       'Contacts by deal',

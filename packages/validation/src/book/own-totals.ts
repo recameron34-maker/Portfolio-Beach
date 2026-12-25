@@ -4,7 +4,7 @@ import { isHowMany } from './cuts.js';
 import { ofVehicle } from './facts-page.js';
 import { COUNTS_THEM } from './heading-words.js';
 import { isOfInvestors } from './kept-nowhere.js';
-import { wordsOfName } from './names.js';
+import { isInitialsOf, wordsOfName } from './names.js';
 import type { FileNames } from './names.js';
 import type { ColumnUse, Recognition } from './recognize.js';
 import { isTotalName } from './rows.js';
@@ -14,6 +14,7 @@ import { factsAround, saysCapitalAccount, titlesOf, trustOf } from './sheet-fact
 import type { Fact } from './sheet-facts.js';
 import { cellAt, filledIn, rowsUnder, titlesOver } from './table.js';
 import type { GridTable } from './table.js';
+import { levelIn, areOfAll } from './together.js';
 import { ofEach } from './under-dates.js';
 
 /*
@@ -29,6 +30,7 @@ const OF_ONE: ReadonlySet<BookKind> = new Set<BookKind>([
   'mark',
   'holding',
   'commitment',
+  'quarter',
 ]);
 /** Words that say the figures are of an account, whose fund is then only missing. */
 const OF_AN_ACCOUNT = /\b(?:account statements?|statements? of (?:our )?accounts?)\b/i;
@@ -39,7 +41,7 @@ const OF_ALL =
 const IN_A_NOTE = /^level (?:[123]|i{1,3}|one|two|three)\b/i;
 /** A row that says how many are held: "Companies held", "Active investments". */
 const HOW_MANY_HELD =
-  /^(?:(?:portfolio|active|current|open|unrealized|remaining) )*(?:companies|investments|positions|holdings|funds|deals)(?: (?:held|owned|active|remaining|in (?:the )?portfolio))?$/i;
+  /^(?:(?:portfolio|active|current|open|unrealized|remaining) )*(?:companies|investments|positions|holdings|funds|deals)(?: (?:held|owned|active|remaining|(?:in|of) (?:the |this )?(?:portfolio|sample|book|total|average|aggregate)))?$/i;
 /** The labels over a table that say whose its figures are. */
 const WHOSE: ReadonlySet<string> = new Set([
   'vehicle',
@@ -103,18 +105,6 @@ function hasNamesLeft(table: GridTable, columns: readonly ColumnUse[]): boolean 
   });
 }
 
-/** Whether a short name is made of the first letters of another: "SBCI II" of "Sample Beach Co-Invest II". */
-function isShortFor(short: string, name: string): boolean {
-  const [letters = '', ...rest] = wordsOfName(short);
-  const words = wordsOfName(name.replaceAll('-', ' '));
-  const initials = words.slice(0, letters.length).map((word) => word.charAt(0));
-  return (
-    letters.length > 1 &&
-    initials.join('') === letters &&
-    rest.every((word) => words.includes(word))
-  );
-}
-
 /** Whether every word of a name stands in some text. */
 function hasWords(text: string, name: string): boolean {
   const words = new Set(wordsOfName(text));
@@ -130,12 +120,26 @@ const together = (what: string, says: string, whose: string, cell: string | null
     cell,
   );
 
+/** Why the results of companies are of none of them: a title, the tab or a row that counts them says so. */
+function ofAllCompanies(table: GridTable, labels: readonly Label[]): BookFinding | null {
+  const what = 'several companies together';
+  const count = labels.find(({ text, isCount }) => isCount && HOW_MANY_HELD.test(text));
+  const title = titlesOver(table)
+    .flat()
+    .find(({ cell: { kind: is, text } }) => is === 'text' && areOfAll(text));
+  if (title !== undefined) return together(what, `the title in ${title.at}`, '', title.at);
+  if (count !== undefined)
+    return together(what, `"${count.text}" in ${count.cell}`, '', count.cell);
+  return areOfAll(table.grid.name) ? together(what, 'the name of the sheet', '', null) : null;
+}
+
 /**
  * Why a table of figures by date holds no record, or null when they can be of an investment.
- * `found` is what it would be read as, `names` what the other sheets name.
+ * `found` is what it would be read as, from `read` where the table was put together again, and
+ * `names` what the other sheets name.
  */
 export function ownTotals(
-  table: GridTable,
+  { table, read }: { table: GridTable; read: GridTable },
   found: Recognition,
   fileName: string,
   names: FileNames,
@@ -144,13 +148,23 @@ export function ownTotals(
   if (!use || kind === null || !OF_ONE.has(kind)) return null;
   if (columns.some(({ field }) => field !== null && IDENTITY[kind].includes(field))) return null;
   if (columns.some(({ field }) => field === 'client')) return null;
-  if (hasNamesOver(table) || hasNamesLeft(table, columns)) return null;
+  if (hasNamesOver(table)) return null;
+  const level = levelIn(table, columns);
+  if (level !== null)
+    return together(
+      'several investments together',
+      `"${level.text}" in column ${level.column.letter} ("${level.column.heading.text}")`,
+      '',
+      level.column.cell,
+    );
+  if (hasNamesLeft(read, columns)) return null;
   const said = [...titlesOf(table), table.grid.name];
   if (said.some((text) => saysCapitalAccount(text) || OF_AN_ACCOUNT.test(text))) return null;
 
   const labels = labelsOf(table);
+  const isOfCompanies = kind === 'quarter';
   const investors = labels.find(({ text }) => isOfInvestors(text));
-  if (investors !== undefined)
+  if (investors !== undefined && !isOfCompanies)
     return together(
       'a vehicle as a whole',
       `"${investors.text}" in ${investors.cell}`,
@@ -176,7 +190,7 @@ export function ownTotals(
     ({ value }) =>
       !isOwn(value) &&
       !IN_A_NOTE.test(value) &&
-      !(own !== undefined && isShortFor(value, own.value)),
+      !(own !== undefined && isInitialsOf(value, own.value)),
   );
   if (others.some(({ value, from }) => hasForm(value) || trustOf({ value, from }) === 0))
     return null;
@@ -186,9 +200,12 @@ export function ownTotals(
     onTab !== undefined && said.slice(0, -1).some((text) => hasWords(text, onTab.value));
   const isOfFile = own !== undefined && trustOf(own) === 2;
 
+  // What a company earned is of none of our vehicles, and its page can name the one that holds it.
+  if (isOfCompanies) return ofAllCompanies(table, labels);
+
   const byVehicle = columns.find(({ field }) => field === 'vehicle');
   if (byVehicle !== undefined) {
-    const vehicles = [...(contentsOf(table).get(byVehicle.column.index)?.texts ?? [])];
+    const vehicles = [...(contentsOf(read).get(byVehicle.column.index)?.texts ?? [])];
     if (!mostAre(vehicles, isOwn)) return null;
     if (vehicles.length > 1 && onTab === undefined)
       return { ...ofEach('vehicle'), code: OF_OUR_OWN };

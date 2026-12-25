@@ -13,6 +13,10 @@ import { fieldsNeeded, fieldsShown } from './record-entry.js';
 import { RecordButton } from './RecordButton.js';
 import { RecordPanel } from './RecordPanel.js';
 
+vi.mock('@tanstack/react-router', async () =>
+  (await import('../../test/router-mock.js')).routerMock(),
+);
+
 let api: BookApi;
 const onSaid = vi.fn<(tone: 'good' | 'bad', words: string) => void>();
 const onClosed = vi.fn();
@@ -608,6 +612,83 @@ describe('the form for a change', () => {
     expect(input('Value')).toHaveValue('7,500,000');
     expect(onSaid).not.toHaveBeenCalled();
     expect(onClosed).not.toHaveBeenCalled();
+  });
+});
+
+describe('a figure that looks like a slip', () => {
+  const RATE = 'US dollars for one unit';
+  const doubt =
+    'This says that one EUR was worth 0.92 US dollars. It looks like how many EUR one US dollar bought: if it is, write 1 divided by it.';
+  const sent = { date: '2025-03-31', currency: 'EUR' };
+  /** The API asks about the next one that is sent. */
+  const asks = (): void =>
+    api.once(/\/book\/entries$/, () => ({
+      status: 422,
+      body: {
+        type: 'about:blank',
+        title: 'Not done yet',
+        status: 422,
+        detail: doubt,
+        request_id: 'r',
+        errors: [
+          { path: 'values.dollars', message: doubt },
+          { path: 'confirmed', message: 'If it is right as it is, save it as typed.' },
+        ],
+      },
+    }));
+  const asTyped = (): HTMLElement | null =>
+    screen.queryByRole('button', { name: 'Save it as typed' });
+  const openOne = async (): Promise<void> => {
+    await open({ kind: 'exchange_rate', begin: sent });
+    fireEvent.change(input(RATE), { target: { value: '0.92' } });
+    expect(asTyped()).toBeNull();
+    asks();
+    await press('Add exchange rate');
+    await waitFor(() => expect(asTyped()).not.toBeNull());
+  };
+
+  it('is asked about beside its field, and saved as it is by one button alone', async () => {
+    await openOne();
+    expect(under(RATE)).toContain(doubt);
+    expect(input(RATE)).toHaveFocus();
+    const foot = screen.getByTestId('panel-refusal');
+    expect(foot).toHaveTextContent('Nothing was saved: 1 field needs another look.');
+    expect(foot).toHaveTextContent('If it is right as it is, save it as typed.');
+    // Written out in full once the person leaves the field, it says the same and is asked as before.
+    await leave();
+    expect(input(RATE)).toHaveValue('0.9200');
+    expect(under(RATE)).toContain(doubt);
+    expect(asTyped()).not.toBeNull();
+    // The Enter key once more says nothing of whether it is right: it is asked again.
+    asks();
+    fireEvent.submit(screen.getByRole('form'));
+    await waitFor(() => expect(entries()).toHaveLength(2));
+    await waitFor(() => {
+      expect(asTyped()).not.toBeNull();
+      expect(asTyped()).not.toHaveAttribute('aria-disabled', 'true');
+    });
+    expect(onSaid).not.toHaveBeenCalled();
+    await press('Save it as typed');
+    await waitFor(() => expect(onSaid).toHaveBeenCalledWith('good', expect.any(String)));
+    const values = { ...sent, dollars: '0.92' };
+    expect(entries()).toEqual([
+      { kind: 'exchange_rate', values },
+      { kind: 'exchange_rate', values },
+      { kind: 'exchange_rate', values, confirmed: true },
+    ]);
+  });
+
+  it('is a figure like any other once it is corrected', async () => {
+    await openOne();
+    fireEvent.change(input(RATE), { target: { value: '1.087' } });
+    expect(asTyped()).toBeNull();
+    expect(under(RATE)).not.toContain(doubt);
+    await press('Add exchange rate');
+    await waitFor(() => expect(onSaid).toHaveBeenCalledWith('good', expect.any(String)));
+    expect(entries()[1]).toEqual({
+      kind: 'exchange_rate',
+      values: { ...sent, dollars: '1.087' },
+    });
   });
 });
 

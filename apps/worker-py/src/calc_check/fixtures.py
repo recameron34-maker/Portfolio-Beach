@@ -14,6 +14,7 @@ from calc_check import attribution as attr
 from calc_check import bridge as vc
 from calc_check import (
     credit,
+    currency,
     fit,
     fund,
     liquidity,
@@ -289,6 +290,10 @@ def _stated_totals(inp: dict[str, Any], exp: dict[str, Any], _tol: str) -> None:
 
 def _after_a_sale(inp: dict[str, Any], exp: dict[str, Any], _tol: str) -> None:
     _fail_on(uw.differences(fund.after_a_sale_answers(inp), exp, "after a sale"))
+
+
+def _currencies(inp: dict[str, Any], exp: dict[str, Any], _tol: str) -> None:
+    _fail_on(uw.differences(currency.answers(inp), exp, "currencies"))
 
 
 def _refused(run: Callable[[], object], code: str, what: str) -> None:
@@ -691,6 +696,7 @@ HANDLERS: dict[str, Callable[[dict[str, Any], dict[str, Any], str], None]] = {
     "position_on_date": _position_on_date,
     "stated_totals": _stated_totals,
     "after_a_sale": _after_a_sale,
+    "currencies": _currencies,
     "entry_bands": _bands,
     "deal_fit": _deal_fit,
     "pacing_and_exposure": _pacing_and_exposure,

@@ -14,6 +14,7 @@ import {
   ReasonCell,
   SectionHeader,
 } from '../../components/ui.js';
+import { anyConverted, inBookCurrency } from '../../lib/currency-words.js';
 import {
   formatDate,
   formatMoic,
@@ -212,6 +213,7 @@ export function EntryMetricsTab(): ReactNode {
         hasFilters(filters)
           ? 'Active and realized, narrowed by the filters below'
           : 'Active and realized',
+        ...inBookCurrency(anyConverted(view.positions)),
       ]}
       note={`The entry figures are those of each position's approved entry snapshot.${left === null ? '' : ` ${left}`}`}
     />

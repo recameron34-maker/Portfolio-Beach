@@ -1,17 +1,20 @@
 import { asc, eq, inArray } from 'drizzle-orm';
+import type { SQL } from 'drizzle-orm';
 import { D, ZERO } from '@pb/calc';
 import type {
   ComingBackList,
+  ComingBackRow,
   EarlierFund,
   EarlierFunds,
-  FundCommitmentRow,
   FundLastDecision,
+  OwnCommitment,
 } from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
 import { fundsBefore, fundsComingBack, isLiveStage, raiseWhen } from '@pb/workflows';
 import { compareText } from '../common/order.js';
-import { loadCommitmentRows } from '../portfolio/commitments.js';
+import { loadCommitments } from '../portfolio/commitments.js';
+import { IN_ITS_OWN } from '../portfolio/money.js';
 import type { LoadedOpportunity } from '../pipeline/rows.js';
 import type { AnsweredDeal } from './answers.js';
 import { isFundDeal } from './names.js';
@@ -105,11 +108,32 @@ const comingBackOf = (
   wantedToSee: row.wantedToSee,
 });
 
-const byFund = (rows: readonly FundCommitmentRow[]): Map<string, FundCommitmentRow[]> => {
-  const out = new Map<string, FundCommitmentRow[]>();
-  for (const row of rows) out.set(row.sponsorFundId, [...(out.get(row.sponsorFundId) ?? []), row]);
+/**
+ * Our commitments by fund, each in the currency it was made in: it needs no exchange rate to be
+ * told, and nothing here adds up two currencies (docs/08 rule 19.2).
+ */
+async function loadOwnByFund(
+  tx: Tx,
+  asOf: string,
+  where?: SQL,
+): Promise<Map<string, OwnCommitment[]>> {
+  const out = new Map<string, OwnCommitment[]>();
+  for (const { row, exchange } of await loadCommitments(tx, asOf, IN_ITS_OWN, where)) {
+    const own = { ...row, currency: exchange.from };
+    out.set(row.sponsorFundId, [...(out.get(row.sponsorFundId) ?? []), own]);
+  }
   return out;
-};
+}
+
+/** What was committed, added up by currency. */
+function byCurrency(commitments: readonly OwnCommitment[]): ComingBackRow['ourCommitments'] {
+  const sums = new Map<string, ReturnType<typeof D>>();
+  for (const { currency, amount } of commitments)
+    if (amount !== null) sums.set(currency, (sums.get(currency) ?? ZERO).plus(D(amount)));
+  return [...sums]
+    .sort(([a], [b]) => compareText(a, b))
+    .map(([currency, amount]) => ({ currency, amount: amount.toFixed(2) }));
+}
 
 /**
  * The record of the earlier funds beside a deal into a fund; null for a deal into a company. The
@@ -128,18 +152,17 @@ export async function loadEarlierFunds(
     previousBy,
     funds: earlier,
   } = fundsBefore(deal.sponsorFundId, deal.previousFundId, await loadFunds(tx, deal.sponsorId));
-  const commitments = byFund(
+  const commitments =
     earlier.length === 0
-      ? []
-      : await loadCommitmentRows(
+      ? new Map<string, OwnCommitment[]>()
+      : await loadOwnByFund(
           tx,
           asOf,
           inArray(
             schema.commitment.sponsorFundId,
             earlier.map((row) => row.id),
           ),
-        ),
-  );
+        );
   const last = lastDecisions(answers);
   return {
     previousBy,
@@ -168,7 +191,7 @@ export async function loadComingBack(
   asOf: string,
   soonMonths: number,
 ): Promise<ComingBackList> {
-  const commitments = byFund(await loadCommitmentRows(tx, asOf));
+  const commitments = await loadOwnByFund(tx, asOf);
   const last = lastDecisions(answers);
   const open = answers
     .map((a) => a.deal)
@@ -186,11 +209,7 @@ export async function loadComingBack(
           fund: { id: fund.id, name: fund.name },
           vintage: fund.vintage,
           sponsor: { id: fund.sponsorId, name: fund.sponsorName },
-          ourCommitment:
-            own.length === 0
-              ? null
-              : own.reduce((sum, c) => sum.plus(D(c.amount)), ZERO).toFixed(2),
-          currency: fund.currency,
+          ourCommitments: byCurrency(own),
           when: raiseWhen(fund.nextRaiseOn, asOf, soonMonths),
           lastDecision: last.get(fund.id) ?? null,
           nextDeal,

@@ -1,8 +1,11 @@
-import type { InvestmentSummary } from '@pb/contracts';
+import type { InvestmentSummary, SponsorDetail } from '@pb/contracts';
 import type { BarDatum } from '../../components/charts/index.js';
 import type { Tone } from '../../components/ui.js';
 import { privateMode } from '../../app/env.js';
+import { BOOK_CURRENCY, headedIn, unconverted } from '../../lib/currency-words.js';
 import { formatMoneyM, formatMoneyMIn, plural } from '../../lib/format.js';
+import type { FileColumn } from '../../lib/table-file.js';
+import { totalWaits } from '../../lib/value-words.js';
 import { NOTES_TITLE } from '../notes/notes.js';
 
 /**
@@ -56,6 +59,31 @@ export function fundSizeLabel(value: string | null, currency: string): string {
   return formatMoneyMIn(value, currency);
 }
 
+type SponsorFund = SponsorDetail['funds'][number];
+
+/** Why what was committed is open: one of the commitments waits for an exchange rate. */
+export const committedWaits = (rows: SponsorDetail['commitments']): string | undefined =>
+  totalWaits(rows, 'committed', 'commitment');
+
+/** The same of what was committed to one fund. */
+export const fundWaits = (
+  { commitments }: Pick<SponsorDetail, 'commitments'>,
+  { id }: SponsorFund,
+): string | undefined => committedWaits(commitments.filter((c) => c.sponsorFundId === id));
+
+/**
+ * What we committed to each fund, for the file of a table of them: in the currency of the book,
+ * which its heading says where the size of a fund beside it is in another.
+ */
+export const ourCommitment = (funds: readonly SponsorFund[]): FileColumn<SponsorFund> => {
+  const other = funds.find(({ currency }) => currency !== BOOK_CURRENCY);
+  return [
+    headedIn('Our commitment', BOOK_CURRENCY, other?.currency ?? BOOK_CURRENCY),
+    'money',
+    (fund) => fund.ourCommitment,
+  ];
+};
+
 export function sponsorCountLabel(shown: number, total: number): string {
   const noun = total === 1 ? 'sponsor' : 'sponsors';
   return shown === total ? `${total} ${noun}` : `${shown} of ${total} ${noun}`;
@@ -68,6 +96,8 @@ export interface NavBars {
   sold: number;
   /** Active positions left out because they have no Locked valuation. */
   withoutNav: number;
+  /** Active positions left out because their value waits for an exchange rate (docs/08 rule 19.6). */
+  withoutRate: number;
 }
 
 /**
@@ -96,10 +126,13 @@ export function navByPosition(positions: readonly InvestmentSummary[]): NavBars 
       };
     })
     .sort((a, b) => b.value - a.value || a.label.localeCompare(b.label));
+  const open = positions.filter((p) => p.isActive && p.nav === null);
+  const withoutRate = open.filter((p) => unconverted(p.converted, 'value') !== undefined).length;
   return {
     bars,
     sold: withNav.filter((p) => !p.isActive).length,
-    withoutNav: positions.filter((p) => p.isActive && p.nav === null).length,
+    withoutNav: open.length - withoutRate,
+    withoutRate,
   };
 }
 

@@ -357,7 +357,7 @@ describe('the workbook the private area gives out', WHOLE, () => {
     expect(said('Instructions')).toEqual(['note: It explains the workbook and holds no records.']);
     expect(said('Vehicles')).toEqual([
       'note A1: Column A, "ID", is not read: it is the ID the file knows the row by.',
-      'warning F1: Column F, "Closing count", is not read: a vehicle has no place for it. It holds 1 cell.',
+      'warning F1: Column F, "Closing count", is not read: nothing this portal keeps of a vehicle goes by that name. Choose what it is if it belongs on record. It holds 1 cell.',
     ]);
   });
 

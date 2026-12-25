@@ -10,11 +10,11 @@ import {
   count,
   isFromAnswer,
   isWaiting,
-  openAnyway,
   readyRows,
   rowsText,
   whyForApprover,
 } from './book.js';
+import { openAnyway } from './settle.js';
 
 /*
  * Taking a file in (decision 0041, D6): it is kept with its rows as they were read, and the rows
@@ -156,12 +156,18 @@ export function whatStaysOpen(reading: BookReading, choices: BookChoices): strin
  * How many rows that are new as the file is read now stand in the book already, as it was read
  * when it was taken in before. A cash flow is known by its own date, type and amount: read in
  * thousands this time, it would stand in the book beside itself. A payment that an answer makes
- * now is not the holding it is of, which was added then.
+ * now is not the holding it is of, which was added then. A row that was taken back since is not in
+ * the book; one that was on record before the file came is.
  */
 export function addedBefore(now: readonly BookRow[], then: readonly BookRow[]): number {
   const placeOf = (row: BookRow): string => `${row.row}|${isFromAnswer(row)}|${row.sheet}`;
   const inBook = new Set(
-    then.filter((row) => row.status === 'promoted' || row.effect === 'unchanged').map(placeOf),
+    then
+      .filter(
+        ({ status, takenBack, effect }) =>
+          (status === 'promoted' && takenBack !== true) || effect === 'unchanged',
+      )
+      .map(placeOf),
   );
   return now.filter((row) => row.effect === 'new' && inBook.has(placeOf(row))).length;
 }

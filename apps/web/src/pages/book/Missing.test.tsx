@@ -129,6 +129,17 @@ describe('what the book holds', () => {
     ]);
   });
 
+  it('says what is complete in one line, once there is something to add', async () => {
+    const data = missingFixture(['value']);
+    await show(data);
+    const table = screen.getByRole('table', { name: 'What the book holds' });
+    const [, ...rows] = within(table).getAllByRole('row');
+    expect(rows.map((row) => row.firstElementChild?.textContent)).toEqual(['Value']);
+    expect(screen.getByTestId('book-complete')).toHaveTextContent(
+      'Complete for all of them: every payment with its date, what was received, date of the investment,',
+    );
+  });
+
   it('says so in one sentence when nothing is missing', async () => {
     await show(missingFixture([]));
     expect(screen.getByTestId('nothing-missing')).toHaveTextContent(
@@ -268,6 +279,48 @@ describe('what to add', () => {
     ).toBeInTheDocument();
   });
 
+  it('lists each exchange rate a figure waits for by its currency and its day, and says what for', async () => {
+    await show(missingFixture(['value', 'exchange_rate']));
+    await screen.findByRole('button', {
+      name: 'Add exchange rate for EUR on Jun 30, 2026',
+      hidden: true,
+    });
+    expect(group('exchange_rate').querySelector('summary')).toHaveTextContent(
+      'Exchange rate of each day 3 rates',
+    );
+    expect(linesOf('exchange_rate')).toEqual([
+      'EUR on Jun 30, 2026Sample Beach Co-Invest I | For the value of MI-001 and the NAV by quarter of MI-001.No value, multiple, IRR or NAV by quarter in another currency than its own | Add',
+      'EUR on Apr 28, 2023Sample Beach Co-Invest I | For a payment of MI-001.No total paid in, multiple or IRR in another currency than its own | Add',
+      'EUR, the latest rateTrial Primary Program 2021 and Sample Beach Co-Invest I | For what was committed to or by Example Growth Partners III and Example Pension Plan: the last rate on record counts, at most 100 days old.No commitment or unfunded amount in another currency than its own | Add',
+    ]);
+    // A rate is of no position, so its line leads to none.
+    expect(within(group('exchange_rate')).queryByRole('link', { hidden: true })).toBeNull();
+    // The figures at the top say how many of the rates that count are on record.
+    expect(document.body).toHaveTextContent('2 of 5');
+  });
+
+  it('takes a rate on a form begun with its currency and its day', async () => {
+    await show(missingFixture(['exchange_rate']));
+    await screen.findAllByRole('button', { name: /^Add exchange rate/, hidden: true });
+    await press('exchange_rate', 'Add exchange rate for EUR on Apr 28, 2023');
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByRole('heading', { level: 2 })).toHaveTextContent(
+      'Add exchange rate',
+    );
+    expect(dialog).toHaveTextContent(
+      'EUR on Apr 28, 2023. For a payment of MI-001. Fill in US dollars for one unit.',
+    );
+    expect(field(dialog, 'Date')).toHaveValue('2023-04-28');
+    expect(field(dialog, 'Currency')).toHaveValue('EUR');
+    type(dialog, 'US dollars for one unit', '1.0981');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Add exchange rate' }));
+    await waitFor(() => expect(entries()).toHaveLength(1));
+    expect(entries()[0]).toEqual({
+      kind: 'exchange_rate',
+      values: { currency: 'EUR', date: '2023-04-28', dollars: '1.0981' },
+    });
+  });
+
   it('shows the first ten of a long gap, and the others when asked', async () => {
     const data = missingFixture(['company']);
     const [first] = data.gaps[0]?.items ?? [];
@@ -278,8 +331,13 @@ describe('what to add', () => {
       name: `Trial Parcel ${String(at + 1)}`,
     }));
     await show({ ...data, gaps: data.gaps.map((gap) => ({ ...gap, items })) });
+    // A long one stays folded, so the whole of what is missing is seen at once.
+    expect(isOpen('company')).toBe(false);
+    const title = group('company').querySelector('summary');
+    if (title === null) throw new Error('a gap has a title');
+    fireEvent.click(title);
     expect(linesOf('company')).toHaveLength(10);
-    await userEvent.click(screen.getByRole('button', { name: 'Show 30 more' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Show 30 more', hidden: true }));
     expect(linesOf('company')).toHaveLength(40);
   });
 });
@@ -430,6 +488,26 @@ describe('the gaps as a workbook', () => {
       'Cash flows',
       'Capital account statements',
       'Company quarters',
+    ]);
+  });
+
+  it('has the exchange rates as rows of their sheet: the currency and the day, and the rate to fill in', async () => {
+    await show(missingFixture(['exchange_rate']));
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Download these as a workbook' }),
+    );
+    await waitFor(() => expect(downloads).toHaveLength(1));
+    const { sheets } = await readWorkbook(downloads[0]?.bytes ?? new Uint8Array(), {
+      inflateRaw: nodeInflateRaw,
+    });
+    expect(sheets.map(({ name }) => name)).toEqual([ABOUT_SHEET, 'Exchange rates']);
+    const [, headings, ...rows] = sheets[1]?.rows ?? [];
+    expect(headings?.slice(0, 3)).toEqual(['Date', 'Currency', 'US dollars for one unit']);
+    // The rate itself is what is left to fill in, and the last one there is has no day to ask for.
+    expect(rows.map((row) => row.slice(0, 3))).toEqual([
+      ['Jun 30, 2026', 'EUR'],
+      ['Apr 28, 2023', 'EUR'],
+      ['', 'EUR'],
     ]);
   });
 

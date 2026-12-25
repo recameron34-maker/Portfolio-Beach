@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { QaFindingRow, ReportPackageLine } from '@pb/contracts';
 import { MISSING } from '../../../lib/format.js';
 import {
+  currencyContentFixture,
   generatedDetailFixture,
   packageContentFixture,
   packageDetailFixture,
@@ -18,6 +19,7 @@ import {
   endNavCell,
   explanationRows,
   findingResult,
+  footnoteRows,
   gainLossCell,
   generatedBy,
   markCell,
@@ -183,9 +185,12 @@ describe('the figures of a position', () => {
   });
 
   it('shows the placeholder for payments that are not on record, never nothing paid or received', () => {
-    expect(cashCell(held.contributions)).toEqual({ text: '$0.3M' });
-    expect(cashCell('0')).toEqual({ text: '$0.0M' });
-    expect(cashCell(null)).toEqual({ text: MISSING, why: NO_PAYMENTS });
+    expect(cashCell(held, 'contributions')).toEqual({ text: '$0.3M' });
+    expect(cashCell(held, 'distributions')).toEqual({ text: '$0.0M' });
+    expect(cashCell(line({ contributions: null }), 'contributions')).toEqual({
+      text: MISSING,
+      why: NO_PAYMENTS,
+    });
     expect(NO_PAYMENTS).toBe('Not calculable: payments of the quarter are not on record');
     // A sale nobody recorded the money of: it starts and ends, and its gain is open.
     const unpaid = line({ distributions: null, gainLoss: null, endNav: '0' });
@@ -218,6 +223,76 @@ describe('the figures of a position', () => {
   it('reads a position exited at zero, which no mark stands behind, as the quarter end', () => {
     const exited = line({ endNav: '0', endNavPeriodEnd: PKG_PERIOD, endNavMarkDate: null });
     expect(markCell(exited, PKG_PERIOD)).toEqual({ text: 'Quarter end' });
+  });
+});
+
+describe('the figures of a position kept in another currency than its package', () => {
+  const waiting = currencyContentFixture(true).lines[0]!;
+  const openLine = (over: Partial<ReportPackageLine>, figure: 'beginNav' | 'endNav') => ({
+    ...waiting,
+    contributions: '300000',
+    ...over,
+    exchange: { ...waiting.exchange!, open: [{ figure, why: 'no_rate' as const }] },
+  });
+  const why = 'Not calculable: no exchange rate for GBP on May 14, 2025';
+
+  it('says of a figure that waits for an exchange rate which one, and not that the record lacks it', () => {
+    expect(cashCell(waiting, 'contributions')).toEqual({ text: MISSING, why });
+    // The gain waits for the same; what was received is there.
+    expect(gainLossCell(waiting)).toEqual({ text: MISSING, why });
+    expect(cashCell(waiting, 'distributions')).toEqual({ text: '$0.0M' });
+    const start = openLine({ beginNav: null }, 'beginNav');
+    expect(beginNavCell(start)).toEqual({ text: MISSING, why });
+    expect(gainLossCell(start)).toEqual({ text: MISSING, why });
+    const end = openLine({ endNav: null }, 'endNav');
+    expect(endNavCell(end)).toEqual({ text: MISSING, why });
+    expect(gainLossCell(end)).toEqual({ text: MISSING, why });
+    // The mark itself is on record, and the cell says which it is.
+    expect(markCell(end, PKG_PERIOD)).toEqual({ text: 'Quarter end' });
+  });
+
+  it('says of a total without its days that no exchange rate fits it', () => {
+    const { ratesMissing: _none, ...exchange } = waiting.exchange!;
+    expect(
+      cashCell(
+        {
+          ...waiting,
+          exchange: {
+            ...exchange,
+            open: [{ figure: 'contributions', why: 'no_day' }],
+            ratesMissing: [],
+          },
+        },
+        'contributions',
+      ),
+    ).toEqual({
+      text: MISSING,
+      why: 'Not calculable: known in GBP only, as a total without its days',
+    });
+  });
+
+  it('says what the record lacks where its own currency does not know the figure either', () => {
+    const none = openLine(
+      { endNav: null, endNavPeriodEnd: null, endNavMarkDate: null },
+      'beginNav',
+    );
+    expect(endNavCell(none)).toEqual({ text: MISSING, why: NO_END_MARK });
+    expect(markCell(none, PKG_PERIOD)).toEqual({ text: MISSING, why: NO_END_MARK });
+  });
+
+  it('lists, beside the footnotes, what each such line is kept in and at which rates it is shown', () => {
+    const { currency: _euro, ...content } = currencyContentFixture();
+    expect(footnoteRows(content)).toEqual([
+      {
+        ref: 'INV-0001',
+        text: 'Kept in GBP and shown in EUR at the exchange rates on record.',
+      },
+      {
+        ref: 'INV-0002',
+        text: 'Carried at the mark of Mar 31, 2025, rolled forward for cash flows since.',
+      },
+    ]);
+    expect(footnoteRows(packageContentFixture()).map((row) => row.ref)).toEqual(['INV-0002']);
   });
 });
 

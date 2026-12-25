@@ -23,6 +23,7 @@ import { FUND_COMMITMENT_DEAL_TYPE, roundingWords } from '@pb/workflows';
 import { fmtDate } from '../common/dates.js';
 import { fmtAmount, fmtMoic, fmtPct } from '../common/format.js';
 import type { InvestmentFigures } from '../portfolio/loaders.js';
+import { waitsForARate } from '../portfolio/metrics.js';
 import { NOT_VISIBLE } from '../pipeline/rows.js';
 import type { LoadedOpportunity } from '../pipeline/rows.js';
 
@@ -53,6 +54,8 @@ export interface PaperFacts {
   deal: LoadedOpportunity;
   /** False when somebody who can open the deal may not read its sponsor: then nothing of it is said. */
   isSponsorShown: boolean;
+  /** What covers more than this deal is in the currency of the book. */
+  bookCurrency: string;
   offer: DealOffer;
   fit: OpportunityFit;
   split: DealSplit;
@@ -70,6 +73,8 @@ export interface PaperFacts {
 }
 
 export const GAP = 'Not on record';
+/** A figure that is on record in another currency, and in the book's only once its rate is. */
+const NO_RATE = 'No exchange rate';
 const SPONSOR_LEFT_OUT =
   'Some of the people who can open this deal may not read its sponsor, so nothing about the sponsor is said here.';
 
@@ -142,7 +147,10 @@ function termBlocks({ deal, offer }: PaperFacts): PaperBlock[] {
 }
 
 /** The figure a measure was worked out from, in few words; the deal's page says it in full. */
-function basisOf({ key, score }: FitMeasure, { fit, deal, labels }: PaperFacts): string {
+function basisOf(
+  { key, score }: FitMeasure,
+  { fit, deal, labels, bookCurrency }: PaperFacts,
+): string {
   const i = fit.inputs;
   const share = (of: string | null, value: string | null): string =>
     of === null
@@ -172,9 +180,11 @@ function basisOf({ key, score }: FitMeasure, { fit, deal, labels }: PaperFacts):
       return share(i.geography === null ? null : labelOf(labels, i.geography), i.geographyShare);
     case 'size_fit':
       if (i.targetCommitment === null) return 'No target commitment on record';
+      if (i.converted?.ratesMissing !== undefined)
+        return `No exchange rate that puts the target into ${bookCurrency}`;
       return i.medianPosition === null || i.sizeRatio === null
         ? 'Nothing held to set the target against'
-        : `Target ${fmtMoic(i.sizeRatio)} our median of ${amountOf(i.medianPosition, 'USD')}`;
+        : `Target ${fmtMoic(i.sizeRatio)} our median of ${amountOf(i.medianPosition, bookCurrency)}`;
   }
 }
 
@@ -329,14 +339,21 @@ export function pooledWords({ grossMoic, coverage }: PooledMetrics): string {
   if (grossMoic !== null) return `Together they come to ${fmtMoic(grossMoic)} gross.`;
   const over = coverage?.multiplesOver ?? null;
   const moicOfThose = over?.grossMoic ?? null;
-  return over === null || moicOfThose === null
-    ? 'What they come to together cannot be worked out yet: values or payments are missing.'
-    : `The ${over.count} with a value and every payment on record come to ${fmtMoic(moicOfThose)} gross.`;
+  const isConverted = (coverage?.withoutRate ?? 0) + (coverage?.withoutDay ?? 0) > 0;
+  if (over === null || moicOfThose === null)
+    return `What they come to together cannot be worked out yet: ${
+      isConverted ? 'values, payments or exchange rates' : 'values or payments'
+    } are missing.`;
+  return `The ${over.count} with a value and every payment on record${
+    isConverted ? ', and the exchange rates they need,' : ''
+  } come to ${fmtMoic(moicOfThose)} gross.`;
 }
 
-function positionBlocks({ deal, memory }: PaperFacts): PaperBlock[] {
+function positionBlocks({ deal, memory, bookCurrency }: PaperFacts): PaperBlock[] {
   if (memory.positions.length === 0)
     return [quiet(`We hold and held nothing with ${sponsorOf(deal)}.`)];
+  const figure = (p: InvestmentFigures, name: 'paid_in' | 'value', amount: string | null): string =>
+    waitsForARate(p, name) ? NO_RATE : amountOf(amount, bookCurrency);
   return [
     {
       kind: 'table',
@@ -352,9 +369,9 @@ function positionBlocks({ deal, memory }: PaperFacts): PaperBlock[] {
         p.companyName,
         p.vehicleName,
         p.entryDateKnown ? fmtDate(p.entryDate) : GAP,
-        amountOf(p.invested, 'USD'),
+        figure(p, 'paid_in', p.invested),
         p.isActive
-          ? amountOf(p.nav, 'USD')
+          ? figure(p, 'value', p.nav)
           : p.exitDate === null
             ? 'Sold'
             : `Sold ${fmtDate(p.exitDate)}`,
@@ -362,6 +379,13 @@ function positionBlocks({ deal, memory }: PaperFacts): PaperBlock[] {
       ]),
     },
     quiet(pooledWords(memory.metrics)),
+    ...(memory.positions.some(({ converted }) => converted !== undefined)
+      ? [
+          quiet(
+            `What is kept in another currency is put into ${bookCurrency} at the exchange rates on record.`,
+          ),
+        ]
+      : []),
   ];
 }
 
@@ -430,8 +454,8 @@ function earlierFundBlocks({ earlierFunds, deal }: PaperFacts): PaperBlock[] {
           : fund.commitments.map((c) => [
               `${fund.name}, ${c.vehicleName}`,
               vintage,
-              amountOf(c.amount, fund.currency),
-              amountOf(c.called, fund.currency),
+              amountOf(c.amount, c.currency),
+              amountOf(c.called, c.currency),
               c.tvpi === null ? 'None yet' : fmtMoic(c.tvpi),
             ]);
       }),

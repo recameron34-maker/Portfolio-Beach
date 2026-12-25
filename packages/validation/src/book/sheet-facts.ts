@@ -1,7 +1,14 @@
 import { daysInMonth, parseIso } from '@pb/calc';
 import type { BookKind } from '@pb/contracts';
 import { datesIn, MADE, nameAmong, nameApart, spanOf, upToDay, wordsIn } from './beside-name.js';
-import { isFundLike, isNumber, isVehicleLike } from './contents.js';
+import { dayOfCase } from './case-day.js';
+import {
+  currenciesOfRows,
+  KEPT_IN_ONE,
+  measureOfLine,
+  measureOfPair,
+} from './currency-in-title.js';
+import { isFundLike, isNumber, isOneVehicle, isOurs, isVehicleLike } from './contents.js';
 import {
   dayIn,
   fieldsOfHeading,
@@ -13,7 +20,8 @@ import {
   timeAmong,
 } from './headings.js';
 import type { DayNamed, Heading } from './headings.js';
-import { MADE_LABEL } from './heading-words.js';
+import { MADE_LABEL, PIVOT_FILTER } from './heading-words.js';
+import { inBrackets } from './in-brackets.js';
 import {
   AS_OF_KEY,
   fieldOfLabel,
@@ -23,6 +31,7 @@ import {
   saysSomething,
 } from './labels.js';
 import {
+  allowsAnother,
   isPairOfCurrencies,
   measureIn,
   measureOf,
@@ -35,12 +44,16 @@ import {
 import type { Measure } from './measures.js';
 import { namesInPart, withoutOthers } from './names-in-title.js';
 import type { NameInTitle } from './names-in-title.js';
+import { isNoName } from './no-name.js';
 import type { BookCell } from './reading.js';
+import { signsAround } from './sign-words.js';
+import type { SignsSaid } from './sign-words.js';
 import { filledIn, titlesOver } from './table.js';
 import type { GridTable, PlacedCell } from './table.js';
 import { WHAT_IT_IS } from './title-words.js';
 import { dayOfNoYear, lastTime } from './values.js';
 import type { Unit } from './values.js';
+import type { SaidElsewhere } from './workbook-facts.js';
 
 /*
  * What a sheet says of all its rows outside its table (decision 0041, D7): the day of the
@@ -78,6 +91,8 @@ export interface OpenDay {
 export interface StatedCurrency extends Fact {
   /** It is said over this very table, where two that differ cannot both be true. */
   isOver?: boolean;
+  /** The line says itself that some of the rows can be in another: "USD 000s unless noted". */
+  butNotAll?: true;
 }
 
 export interface SheetFacts {
@@ -103,6 +118,8 @@ export interface SheetFacts {
   currency: Fact | null;
   /** Every currency that is stated, the one above first. */
   currencies: readonly StatedCurrency[];
+  /** One said of the investments or the vehicle, which their amounts need not be in: "EUR holdings". */
+  ofRows?: Fact;
   /** A unit that something else is said against, or that only some rows are said to be in. */
   apart?: Fact & { against: string };
   /**
@@ -116,10 +133,18 @@ export interface SheetFacts {
   names: NamedFact[];
   /** What is left of them and only says what a sheet is: a name where the file lists it, and else none. */
   phrases?: readonly NamedFact[];
+  /** What the titles have in brackets, where a vehicle can stand behind the company. */
+  inside?: readonly Fact[];
   /** Figures beside a label over the table, by the label: of all its rows together, most often. */
   figures: readonly Fact[];
   /** The titles of a table that was put together, and has none of its own. */
   titles?: readonly string[];
+  /** What to say of a field that is asked for, where its table says more of it than that no column has it. */
+  asks?: Readonly<Record<string, string>>;
+  /** What a minus and brackets mean, where a line says it. */
+  signs?: SignsSaid;
+  /** What the other pages of the workbook say of all its sheets, for what this one does not say. */
+  elsewhere?: SaidElsewhere | undefined;
 }
 
 /** For a table that says everything itself. */
@@ -513,7 +538,7 @@ const OF_ITS_TERMS =
   /\b(?:(?:re)?invest(?:ment|ing)|commitment|drawdown) period\b|\bterm (?:end|expir)/i;
 
 /** Whether a label says the day beside it is the one of the figures. */
-function labelsDay(kind: BookKind, label: string, heading: Heading): boolean {
+export function labelsDay(kind: BookKind, label: string, heading: Heading): boolean {
   if (heading.key === AS_OF_KEY) return true;
   const strong = (of: BookKind): boolean =>
     fieldsOfHeading(of, heading).some(
@@ -555,11 +580,17 @@ export function factsAround(
   const measure = (said: Measure, words: string, from: string, isOver = false): void => {
     if (said.unit !== null)
       units.push({ unit: said.unit, value: unmarked(words, ' ()[]'), from, isOver });
-    if (said.currency !== null) currencies.push({ value: said.currency, from, isOver });
+    if (said.currency !== null)
+      currencies.push({
+        ...{ value: said.currency, from, isOver },
+        ...(allowsAnother(words) ? { butNotAll: true } : {}),
+      });
     if (said.oddUnit !== null) unread.unit ??= { value: said.oddUnit, from };
     if (said.noCurrency !== null) unread.currency ??= { value: said.noCurrency, from };
   };
 
+  const titled: NamedFact[] = [];
+  let ofRows: Fact | undefined;
   for (const { label, value, from, cell, isOver } of pairs) {
     if (MADE_LABEL.test(label)) continue;
     // "All amounts in USD thousands. Source: ledger.xlsx" says the unit before its label.
@@ -569,7 +600,8 @@ export function factsAround(
     const line: Line = { text: value.text, from, cell, where: 'title' };
     const field = fieldOfLabel(kind, heading, value.text);
     const text = value.text.trim();
-    const said = measureBeside(label, text);
+    if (PIVOT_FILTER.test(text)) continue;
+    const said = measureBeside(label, text) ?? measureOfPair(label, text);
     if (said !== null) {
       measure(said, text, from, isOver);
       continue;
@@ -595,7 +627,16 @@ export function factsAround(
     }
     // "Cost ($000)" beside a figure says what the figure is, not what the rows are.
     if (field === null || DAY_FIELDS.has(field.key) || labelled.has(field.key)) continue;
-    if (field.type === 'amount' || field.type === 'signed') continue;
+    if (field.type === 'amount' || field.type === 'signed') {
+      // "Commitment plan: Sample Harbor Fund V ($m)" is a title, and names whose it is behind the colon.
+      const { name, beside, isNobody } = nameApart(text);
+      const isTitle = isOver && value.kind === 'text' && !isNobody && isOurs(name);
+      if (isTitle && isOneVehicle(name)) {
+        titled.push({ value: name, from });
+        readDays({ ...line, text: beside.join('; ') }, kind, '', found);
+      }
+      continue;
+    }
     if (field.party === undefined || value.kind !== 'text') {
       labelled.set(field.key, { value: text, from, cell: value });
       continue;
@@ -606,28 +647,53 @@ export function factsAround(
     const isOfBlock = beside.length > 0 && (isNobody || namesFigure(readHeading(own)));
     if (!isOfBlock)
       labelled.set(field.key, { value: own, whole: text, from, cell: { ...value, text: own } });
+    const [kept] = KEPT_IN_ONE.has(field.party) ? currenciesOfRows(own) : [];
+    if (kept !== undefined) ofRows ??= { value: kept, from };
     const words = beside.join('; ');
     measure(measureIn(words), words, from, isOver);
     readDays({ ...line, text: words }, kind, '', found);
   }
-  const names: NamedFact[] = [];
+  const names: NamedFact[] = [...titled];
   const phrases: NamedFact[] = [];
+  const inside: Fact[] = [];
   for (const line of lines) {
-    measure(measureIn(line.text), line.text, line.from, line.isOver);
+    const said = measureOfLine(line.text);
+    measure(said, line.text, line.from, line.isOver);
     readDays(line, kind, '', found);
     if (line.where === 'note') continue;
+    const { from } = line;
+    const [own, another] =
+      said.currency === null && said.noCurrency === null ? currenciesOfRows(line.text) : [];
+    if (another !== undefined) unread.currency ??= { value: line.text.trim(), from };
+    else if (own !== undefined) ofRows ??= { value: own, from };
+    if (line.where === 'title')
+      inside.push(...inBrackets(line.text).map((value) => ({ value, from: line.from })));
     for (const { name: value, whole, isOfSheet } of namesIn(line)) {
       const fact = {
         value,
         from: line.from,
         ...(whole === undefined ? wholeOf(value, line) : { whole }),
       };
-      (isOfSheet === true ? phrases : names).push(fact);
+      if (isOfSheet === true) phrases.push(fact);
+      else if (!isNoName(value)) names.push(fact);
     }
   }
   joinParts(found, unread);
   if (found.year !== null) unread.day ??= found.year;
+  const signs = signsAround([
+    ...pairs.flatMap(({ label, value: { text }, from }) => [
+      { text, from },
+      { text: `${label}: ${text}`, from },
+    ]),
+    ...lines,
+  ]);
   const { start, open, otherDays, years } = found;
+  const days = PLACES.flatMap((place) => found[place]);
+  const ofCase = dayOfCase(kind, lines, [...days, ...otherDays]);
+  if (ofCase !== null && !labelled.has('caseDate')) {
+    const cell: BookCell = { text: ofCase.value, kind: 'date', percent: false };
+    labelled.set('caseDate', { ...ofCase, cell });
+  }
   // One place that says it is enough, and two over one table cannot both be true.
   const [first] = units;
   const other =
@@ -636,7 +702,7 @@ export function factsAround(
   const [currency = null] = currencies;
   if (currency !== null) delete unread.currency;
   return {
-    days: PLACES.flatMap((place) => found[place]),
+    days,
     start,
     open,
     otherDays,
@@ -646,11 +712,14 @@ export function factsAround(
     ...(first === undefined || other === undefined ? {} : { apart: against(other, first) }),
     currency,
     currencies,
+    ...(ofRows === undefined ? {} : { ofRows }),
     unread,
     labelled,
     names,
     phrases,
+    inside,
     figures,
+    ...(signs === undefined ? {} : { signs }),
   };
 }
 

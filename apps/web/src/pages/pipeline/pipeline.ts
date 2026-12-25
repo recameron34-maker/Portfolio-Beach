@@ -38,6 +38,7 @@ import type { Tone } from '../../components/ui.js';
 import { formatDate, formatMoneyM, labelOf, MISSING, plural } from '../../lib/format.js';
 import { WHO_READS_EVERY_CLIENT } from '../../lib/roles.js';
 import { humanizeState } from '../../lib/states.js';
+import { eachInItsOwn } from '../../lib/table-file.js';
 import type { FileColumn } from '../../lib/table-file.js';
 import { isFairValue } from '../valuations/board.js';
 import { withoutReferences } from '../../lib/references.js';
@@ -173,23 +174,26 @@ export const isUndated = (row: Pick<OpportunityRow, 'outcome' | 'decidedOn'>): b
   row.outcome !== null && row.decidedOn === null;
 
 /** The board and the closed deals as one table, stage by stage as they are drawn. */
-export const BOARD_FILE: readonly FileColumn<OpportunityBoardRow>[] = [
-  ['Deal', 'text', (r) => r.name],
-  ['Company', 'text', (r) => r.companyName],
-  ['Sponsor', 'text', (r) => r.sponsor.name],
-  ['Fund', 'text', (r) => r.sponsorFund?.name],
-  ['Deal type', 'text', (r) => labelOf(r.dealType)],
-  ['Stage', 'text', (r) => humanizeState(r.stage)],
-  ['Due first', 'text', (r) => (r.due === null ? null : dueWords(r.due).text)],
-  ['Due on', 'day', (r) => r.due?.on],
-  ['Next step', 'text', (r) => r.nextStep],
-  ['Target', 'money', (r) => r.targetCommitment],
-  ['Deal lead', 'text', (r) => r.owner?.name ?? 'No deal lead'],
-  ['Days in stage', 'count', (r) => (isUndated(r) ? null : r.daysInStage)],
-  // Of such a deal the days are at least those counted.
-  ['Already at this stage when recorded', 'text', (r) => (r.broughtIn ? 'Yes' : null)],
-  ['Draft fit flag', 'text', (r) => fitFlagText(r.fitFlags)],
-];
+export const BOARD_FILE = eachInItsOwn<OpportunityBoardRow>(
+  [
+    ['Deal', 'text', (r) => r.name],
+    ['Company', 'text', (r) => r.companyName],
+    ['Sponsor', 'text', (r) => r.sponsor.name],
+    ['Fund', 'text', (r) => r.sponsorFund?.name],
+    ['Deal type', 'text', (r) => labelOf(r.dealType)],
+    ['Stage', 'text', (r) => humanizeState(r.stage)],
+    ['Due first', 'text', (r) => (r.due === null ? null : dueWords(r.due).text)],
+    ['Due on', 'day', (r) => r.due?.on],
+    ['Next step', 'text', (r) => r.nextStep],
+    ['Target', 'money', (r) => r.targetCommitment],
+    ['Deal lead', 'text', (r) => r.owner?.name ?? 'No deal lead'],
+    ['Days in stage', 'count', (r) => (isUndated(r) ? null : r.daysInStage)],
+    // Of such a deal the days are at least those counted.
+    ['Already at this stage when recorded', 'text', (r) => (r.broughtIn ? 'Yes' : null)],
+    ['Draft fit flag', 'text', (r) => fitFlagText(r.fitFlags)],
+  ],
+  (r) => r.currency,
+);
 
 /**
  * Rows per stage column, every stage present: what is due first stands first, then the longest in

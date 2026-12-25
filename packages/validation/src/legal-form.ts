@@ -46,6 +46,13 @@ const FORMS: ReadonlyMap<string, string> = new Map(
 const IN_CAPITALS = new Set('ab ag asa bv nv oy sa sas sca scs slp spa srl'.split(' '));
 const LONGEST_FORM = 4;
 
+/** The words of a name as one, without "The" in front and "and", which one list writes and the next leaves out. */
+function baseOf(written: readonly string[]): string {
+  const words = written.map(normalizeName);
+  const telling = words.filter((word, at) => word !== 'and' && !(at === 0 && word === 'the'));
+  return (telling.length === 0 ? words : telling).join('');
+}
+
 /** A name as names are compared without the legal form at its end, and that form; null when it has none. */
 export function inLaw(name: string): { base: string; form: string | null } {
   const written = name.split(/[^\p{L}\p{M}\p{Nd}]+/u).filter((word) => normalizeName(word) !== '');
@@ -59,13 +66,13 @@ export function inLaw(name: string): { base: string; form: string | null } {
     const isWord = taken === 1 && IN_CAPITALS.has(form);
     if (isWord && only !== 'SpA' && (shouted || only !== only.toUpperCase())) continue;
     if (taken > 1 && form === 'ab') continue;
-    return { base: written.slice(0, -taken).map(normalizeName).join(''), form };
+    return { base: baseOf(written.slice(0, -taken)), form };
   }
-  return { base: normalizeName(name), form: null };
+  return { base: baseOf(written), form: null };
 }
 
 /**
- * Whether two names are one but for the legal form at their end. "Inc." against "LLC" is two
+ * Whether two names are one but for "The", "and" and the legal form at their end. "Inc." against "LLC" is two
  * companies; a name without a form is either.
  */
 export function isOneInLaw(one: string, other: string): boolean {

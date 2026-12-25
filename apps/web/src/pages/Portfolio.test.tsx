@@ -11,12 +11,13 @@ import { mockApi, ok } from '../test/api-mock.js';
 import type { MockResponse } from '../test/api-mock.js';
 import { downloadOf, EXPORT_MADE, exportRoute } from '../test/downloads.js';
 import { AS_OF, ID, investmentFixture, openPositions, principalFixture } from '../test/fixtures.js';
+import { euroRow, waitingRow } from '../test/fixtures-currency.js';
 import { sentPosts } from '../test/fixtures-valuations.js';
 import { renderWithQuery } from '../test/render.js';
 import { searchNow, setSearch } from '../test/router-mock.js';
 import { differences } from '../test/same-table.js';
 import type { ShownTable } from '../test/same-table.js';
-import { POSITION_LIST } from './portfolio/positions.js';
+import { positionList } from './portfolio/positions.js';
 import { columnsFor, PortfolioPage } from './Portfolio.js';
 
 vi.mock('@tanstack/react-router', async () =>
@@ -41,9 +42,9 @@ const told = (field: keyof InvestmentSummary, row: InvestmentSummary): string | 
 };
 
 /** The grid of a set of positions as text, each cell as it is shown. */
-const gridOf = (rows: InvestmentSummary[]): ShownTable => {
+const gridOf = (rows: InvestmentSummary[], mixed = false): ShownTable => {
   const api = createGrid(document.createElement('div'), {
-    columnDefs: columnsFor(false),
+    columnDefs: columnsFor(false, mixed),
     rowData: rows,
   });
   const { header, rows: shown } = parseCsv(api.getDataAsCsv() ?? '');
@@ -127,6 +128,24 @@ describe('the positions grid', () => {
     expect(told('grossMoic', neverValued!)).toBe('No Locked valuation');
   });
 
+  it('names over a figure the exchange rate it waits for, and leaves the others alone', () => {
+    const row = waitingRow();
+    const waits = 'No exchange rate for EUR on Jun 30, 2022';
+    for (const field of ['distributions', 'grossMoic', 'grossIrr'] as const)
+      expect(told(field, row), field).toBe(waits);
+    expect(told('invested', row)).toBeNull();
+    expect(told('nav', row)).not.toContain('exchange rate');
+  });
+
+  it('says which currency each position is kept in, only where one is in another', () => {
+    const { headings, rows } = gridOf([euroRow(), investmentFixture()], true);
+    const kept = headings.indexOf('Kept in');
+    expect(rows.map((row) => row[kept])).toEqual(['EUR', 'USD']);
+    // The amounts of both are in US dollars.
+    expect(rows.map((row) => row[headings.indexOf('Invested')])).toEqual(['$12.0M', '$6.9M']);
+    expect(gridOf([investmentFixture()]).headings).not.toContain('Kept in');
+  });
+
   it('shows no investment date where none is on record', () => {
     const [valueAlone] = openPositions();
     const given = investmentFixture({ entryDate: '2021-06-30' });
@@ -191,9 +210,9 @@ describe('the list of positions as its page has it', () => {
     cleanup();
     vi.restoreAllMocks();
   });
-  const opened = async (): Promise<void> => {
+  const opened = async (all: readonly InvestmentSummary[] = [...HELD, SOLD]): Promise<void> => {
     mockApi({
-      '/api/v1/investments': listOf([...HELD, SOLD]),
+      '/api/v1/investments': listOf(all),
       [EXPORTS]: exportRoute,
       '/api/v1/auth/me': ok(principalFixture()),
     });
@@ -221,6 +240,23 @@ describe('the list of positions as its page has it', () => {
     expect(sentPosts()).toEqual([
       [EXPORTS, { list: 'positions', filters: { q: 'trial', sort: '-nav' }, rows: 2 }],
     ]);
+  });
+
+  it('takes a position in euros away in US dollars, and says what it is kept in and waits for', async () => {
+    const all = [waitingRow({ id: ID.inv2, nav: '13310000' }), investmentFixture()];
+    await opened(all);
+    expect(screen.getByText(/Every amount is in US dollars\./)).toBeInTheDocument();
+    const { file } = await downloadOf('Positions');
+    expect(differences(gridOf(all, true), file)).toEqual([]);
+    expect(file.about.get('Currency')).toBe(
+      'USD, amounts in full. What is kept in another currency is converted at the exchange rates on record',
+    );
+    const cell = (name: string): string | undefined =>
+      file.rows[0]?.[file.headings.indexOf(name)]?.text;
+    expect(cell('Kept in')).toBe('EUR');
+    expect(cell('Invested')).toBe('12000000');
+    expect(cell('Distributed')).toBe('');
+    expect(cell('Notes')).toBe('No exchange rate for EUR on Jun 30, 2022');
   });
 
   it('keeps what a person picks in the address', async () => {
@@ -255,10 +291,13 @@ describe('the file of the positions', () => {
       costAlone!,
       neverValued!,
     ];
-    expect(POSITION_LIST.map(([heading]) => heading)).toEqual([...gridOf([]).headings, 'Notes']);
+    expect(positionList(rows).map(([heading]) => heading)).toEqual([
+      ...gridOf([]).headings,
+      'Notes',
+    ]);
     const undated =
       'gross IRR not calculable: payments are known only as totals, without their dates';
-    const [, , notes] = POSITION_LIST.at(-1)!;
+    const [, , notes] = positionList([]).at(-1)!;
     expect(rows.map(notes)).toEqual([
       '',
       `Stated for Mar 31, 2025, with the payments since; ${undated}`,
@@ -272,7 +311,7 @@ describe('the file of the positions', () => {
   it('says of a sale what is still owed, or what to add, and nothing once it is settled', () => {
     const sale = { isActive: false, exitDate: '2023-09-28' };
     const open = { grossMoic: null, grossIrr: null } as const;
-    const [, , notes] = POSITION_LIST.at(-1)!;
+    const [, , notes] = positionList([]).at(-1)!;
     const rows = [
       investmentFixture({ ...sale, nav: '0', navDate: null, reported: null }),
       investmentFixture({

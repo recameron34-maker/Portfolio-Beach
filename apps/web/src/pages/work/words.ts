@@ -5,6 +5,7 @@ import { formatDate, formatMoneyMIn, labelOf, plural } from '../../lib/format.js
 import { OTHER_AMOUNT, TO_CONFIRM } from '../../lib/notices.js';
 import { recordPath } from '../../lib/record-path.js';
 import { rolesLabel } from '../../lib/states.js';
+import { askedOfPair } from '../book/doubles.js';
 import { COMMENTS, commentsOn } from './anchors.js';
 
 /*
@@ -20,6 +21,7 @@ const KINDS: Readonly<Record<WorkKind, readonly [one: string, many: string]>> = 
   value_to_propose: ['Value to add', 'Values to add'],
   suggestion: ['Suggested mark', 'Suggested marks'],
   file: ['File', 'Files'],
+  correction: ['Correction', 'Corrections'],
   extraction: ['Extraction', 'Extractions'],
   document: ['Document to classify', 'Documents to classify'],
   late_documents: ['Late documents', 'Late documents'],
@@ -57,6 +59,7 @@ const STEPS: Readonly<Record<WorkStep, string>> = {
   decide_suggestion: 'Take it or set it aside',
   settle_rows: 'Settle the rows',
   approve_rows: 'Approve the rows',
+  decide_correction: 'Decide',
   review_figures: 'Check the figures',
   classify_document: 'Say what it is',
   ask_manager: 'Write a reminder',
@@ -116,10 +119,11 @@ const TO_MOVE: Readonly<Record<string, string>> = {
   no_closing: 'Approved, with no closing yet',
   closing_confirmed: 'Its closing is confirmed',
 };
+const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 
 /** What waits, in words: the record and which one. */
 export function titleOf({ kind, step, facts }: Pick<WorkLine, 'kind' | 'step' | 'facts'>): string {
-  const { text, code, periodEnd, version, count } = facts;
+  const { text, code, periodEnd, version, count, pair } = facts;
   const words = text ?? kindWord(kind);
   switch (kind) {
     case 'notice':
@@ -156,6 +160,10 @@ export function titleOf({ kind, step, facts }: Pick<WorkLine, 'kind' | 'step' | 
       return `Wire instruction of ${words}`;
     case 'exception':
       return `Rule ${code ?? ''}`;
+    case 'correction':
+      return pair === null
+        ? `Take back ${words}`
+        : capital(askedOfPair(code === 'part' ? 'part' : 'join', pair));
     case 'file':
     case 'document':
     case 'diligence':
@@ -166,6 +174,13 @@ export function titleOf({ kind, step, facts }: Pick<WorkLine, 'kind' | 'step' | 
       return words;
   }
 }
+
+/** What a kind says in one line, where there are many of it: its lines, and how many they are. */
+export const allTogether = (lines: readonly Pick<WorkLine, 'facts'>[]): string =>
+  `${plural(
+    lines.reduce((sum, { facts }) => sum + (facts.count ?? 0), 0),
+    'late document',
+  )} to ask for, from ${plural(lines.length, 'manager')}`;
 
 /** What is known of the payment of a notice that is still open, by its due date. */
 const PAYMENT_NOTES = {
@@ -212,6 +227,8 @@ export function noteOf({
       return step === 'name_source' ? 'It names no source yet' : null;
     case 'exception':
       return text;
+    case 'correction':
+      return by === null ? null : `Asked by ${by}`;
     case 'question':
       return by === null ? null : `Asked by ${by} on ${formatDate(on)}`;
     case 'next_step':
@@ -229,8 +246,6 @@ export function noteOf({
       return null;
   }
 }
-
-const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 
 /** Whoever has something, by name, and that they can do nothing about it where that is so. */
 export const givenToWords = ({ name, gone }: GivenTo): string =>
@@ -299,6 +314,14 @@ export function placeOf({
       return { to: SUGGESTIONS_PATH, search: { id } };
     case 'file':
       return at(`${FILE_PAGES[facts.code ?? ''] ?? '/data/intake/'}${id}`);
+    case 'correction': {
+      const { pair } = facts;
+      return at(
+        pair === null
+          ? `/data/files/${id}`
+          : `/data/doubles/${pair.kind}/${pair.stays.id}/${pair.leaves.id}`,
+      );
+    }
     case 'extraction':
       return at(`/documents/extraction/${id}`);
     case 'document':

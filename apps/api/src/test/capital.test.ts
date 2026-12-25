@@ -1043,7 +1043,7 @@ describe('capital activity (M16)', () => {
       const before = await commitmentsRow(commitmentId);
       expect(before.clientName).toBeNull();
       expect(before.unfunded).toBe(
-        toDecimalString(D(before.amount).minus(before.called!).plus(before.recallable!)),
+        toDecimalString(D(before.amount!).minus(before.called!).plus(before.recallable!)),
       );
       // The equalization credit is the recallable the synthetic sequence booked.
       expect(D(before.recallable!).gte('1000000')).toBe(true);
@@ -1089,7 +1089,7 @@ describe('capital activity (M16)', () => {
       expect(D(after.called!).minus(before.called!).equals(D('300000'))).toBe(true);
       expect(after.recallable).toBe(before.recallable);
       expect(after.unfunded).toBe(
-        toDecimalString(D(after.amount).minus(after.called!).plus(after.recallable!)),
+        toDecimalString(D(after.amount!).minus(after.called!).plus(after.recallable!)),
       );
     });
 

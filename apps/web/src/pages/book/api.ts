@@ -9,10 +9,15 @@ import { z } from 'zod';
 import {
   BOOK_RECORDS_AT_ONCE,
   bookFile,
+  bookOrigins,
   bookReading,
   bookRecordCounts,
   bookRecordList,
+  doublePair,
+  doubles,
   intakeFile,
+  takeBack,
+  takeBacksWaiting,
 } from '@pb/contracts';
 import type {
   BookCommandBody,
@@ -23,6 +28,12 @@ import type {
   BookRecord,
   BookTotalsBody,
   BookUploadBody,
+  RelationKind,
+  DoubleCommandBody,
+  DoubleKind,
+  DoublePair,
+  TakeBack,
+  TakeBackCommandBody,
 } from '@pb/contracts';
 import { api, ApiError, withFilters } from '../../api/client.js';
 import { describeActionError, post } from '../../app/mutations.js';
@@ -70,12 +81,20 @@ export function bookFileQuery(id: string) {
   });
 }
 
+/** What was asked for came too late: by then it was asked for, decided or withdrawn already. */
+class TooLateError extends Error {
+  constructor() {
+    super('Somebody was a moment quicker. How it stands now is shown here.');
+    this.name = 'TooLateError';
+  }
+}
+
 /**
  * Whether the portal said no, and so did nothing. A failure on the way, or no answer at all, says
  * nothing of that: what was asked may have been done.
  */
 export const isRefused = (error: unknown): boolean =>
-  error instanceof ApiError && error.status < 500;
+  error instanceof TooLateError || (error instanceof ApiError && error.status < 500);
 
 /** No answer came back, and there is no asking what became of it. */
 export class OutcomeUnknownError extends Error {
@@ -89,7 +108,9 @@ export class OutcomeUnknownError extends Error {
 
 /** What a person is told when what they asked for was not done: how it stands, then why. */
 export const whyNotDone = (error: unknown, stands: string): string =>
-  error instanceof OutcomeUnknownError ? error.message : `${stands} ${describeActionError(error)}`;
+  error instanceof OutcomeUnknownError || error instanceof TooLateError
+    ? error.message
+    : `${stands} ${describeActionError(error)}`;
 
 const standings = (file: Pick<BookFile, 'rows'>): string =>
   JSON.stringify(file.rows.map(({ id, status }) => [id, status]));
@@ -138,9 +159,16 @@ export const takenInQuery = queryOptions({
 /** The API looks for this many characters at most; a name cut short finds its record as well. */
 const MOST_SOUGHT = 200;
 
-const recordsPath = (kind: BookKind, q: string, cursor: string | null, limit: number): string => {
+const recordsPath = (
+  kind: BookKind,
+  q: string,
+  cursor: string | null,
+  limit: number,
+  client?: string,
+): string => {
   const params = new URLSearchParams({ limit: String(limit) });
   if (q !== '') params.set('q', q.slice(0, MOST_SOUGHT));
+  if (client !== undefined) params.set('client', client);
   if (cursor !== null) params.set('cursor', cursor);
   return `/api/v1/book/records/${kind}?${params.toString()}`;
 };
@@ -182,14 +210,17 @@ export const recordCountsQuery = queryOptions({
   retry: retryUnlessUnavailable,
 });
 
-/** Every record of a kind that goes by these words, or all of them, however many pages they take. */
-export async function everyRecord(kind: BookKind, q = ''): Promise<BookRecord[]> {
+/**
+ * Every record of a kind that goes by these words, or all of them, however many pages they take;
+ * with the id of a client, those about that client.
+ */
+export async function everyRecord(kind: BookKind, q = '', client?: string): Promise<BookRecord[]> {
   const records: BookRecord[] = [];
   const asked = new Set<string>();
   let cursor: string | null = null;
   do {
     const page: z.infer<typeof bookRecordList> = await api(
-      recordsPath(kind, q, cursor, BOOK_RECORDS_AT_ONCE),
+      recordsPath(kind, q, cursor, BOOK_RECORDS_AT_ONCE, client),
       bookRecordList,
     );
     records.push(...page.items);
@@ -207,6 +238,16 @@ export function everyRecordQuery(kind: BookKind) {
     ...ASKED_AT_ONCE,
     queryKey: ['book-records', kind, 'all'],
     queryFn: () => everyRecord(kind),
+    retry: retryUnlessUnavailable,
+  });
+}
+
+/** What is kept of one client: its people, the meetings with it, what it asked (decision 0041 D40). */
+export function recordsOfClientQuery(kind: RelationKind, client: string) {
+  return queryOptions({
+    ...ASKED_AT_ONCE,
+    queryKey: ['book-records', kind, 'of', client],
+    queryFn: () => everyRecord(kind, '', client),
     retry: retryUnlessUnavailable,
   });
 }
@@ -299,3 +340,141 @@ export function useGiveTotals(id: string): UseMutationResult<BookFile, Error, Bo
     onSuccess: (file) => queryClient.setQueryData(bookFileQuery(id).queryKey, file),
   });
 }
+
+/* ---- Taking back what a file or a form wrote (decision 0041 D39) ---- */
+
+const takeBackPath = (fileId: string): string =>
+  `/api/v1/book/files/${encodeURIComponent(fileId)}/take-back`;
+
+const askTakeBack = (fileId: string): Promise<TakeBack> => api(takeBackPath(fileId), takeBack);
+
+/** What taking it back would do now. Never from memory: later work may rest on it by now. */
+export function takeBackQuery(fileId: string) {
+  return queryOptions({
+    ...ASKED_AT_ONCE,
+    queryKey: ['book-file', fileId, 'take-back'],
+    queryFn: () => askTakeBack(fileId),
+    staleTime: 0,
+    retry: retryUnlessUnavailable,
+  });
+}
+
+/** What was asked to be taken back and waits for somebody else. */
+export const takeBacksQuery = queryOptions({
+  ...ASKED_AT_ONCE,
+  queryKey: ['book-take-backs'],
+  queryFn: () => api('/api/v1/book/take-backs', takeBacksWaiting),
+  retry: retryUnlessUnavailable,
+});
+
+/** The files and forms a record came from or was changed by. */
+export function originsQuery(kind: BookKind, recordId: string) {
+  return queryOptions({
+    ...ASKED_AT_ONCE,
+    queryKey: ['book-records', kind, 'origins', recordId],
+    queryFn: () =>
+      api(`/api/v1/book/records/${kind}/${encodeURIComponent(recordId)}/origins`, bookOrigins),
+    retry: retryUnlessUnavailable,
+  });
+}
+
+/** How many requests there were, and whether one waits: what a command of these changes. */
+const asked = ({ open, earlier }: Pick<TakeBack | DoublePair, 'open' | 'earlier'>): string =>
+  JSON.stringify([open?.id, earlier.length]);
+
+/**
+ * Asks, approves, refuses or withdraws. When the answer is lost it may have been done all the same,
+ * and when it comes too late somebody else did it. So what stands is asked for, and "Nothing was
+ * done" is only said when nothing was.
+ */
+async function decideOn<T extends TakeBack | DoublePair>(
+  shown: T,
+  send: () => Promise<T>,
+  look: () => Promise<T>,
+): Promise<T> {
+  try {
+    return await send();
+  } catch (error) {
+    const isLost = !isRefused(error);
+    if (!isLost && !(error instanceof ApiError && error.status === 409)) throw error;
+    const now = await look().catch(() => null);
+    if (now === null) throw isLost ? new OutcomeUnknownError() : error;
+    if (asked(now) === asked(shown)) throw error;
+    if (!isLost) throw new TooLateError();
+    return now;
+  }
+}
+
+export function useTakeBackCommand(): UseMutationResult<
+  TakeBack,
+  Error,
+  { shown: TakeBack; body: TakeBackCommandBody }
+> {
+  const queryClient = useQueryClient();
+  return useBookWrite(async ({ shown, body }) => {
+    const { fileId } = shown;
+    const now = await decideOn(
+      shown,
+      () => post(`${takeBackPath(fileId)}/commands`, takeBack, body),
+      () => askTakeBack(fileId),
+    );
+    queryClient.setQueryData(takeBackQuery(fileId).queryKey, now);
+    return now;
+  });
+}
+
+/* ---- Two records that are one (decision 0041 D39) ---- */
+
+/** The records of a pair as the address names them: the one that would stay first. */
+export interface PairIds {
+  kind: DoubleKind;
+  stays: string;
+  leaves: string;
+}
+const pairPath = ({ kind, stays, leaves }: PairIds): string =>
+  `/api/v1/book/doubles/${kind}/${encodeURIComponent(stays)}/${encodeURIComponent(leaves)}`;
+
+const askPair = (ids: PairIds): Promise<DoublePair> => api(pairPath(ids), doublePair);
+
+/** What is likely one, what waits for somebody else and what was joined. */
+export const doublesQuery = queryOptions({
+  ...ASKED_AT_ONCE,
+  queryKey: ['book-doubles'],
+  queryFn: () => api('/api/v1/book/doubles', doubles),
+  retry: retryUnlessUnavailable,
+});
+
+/** The two side by side. Never from memory: what names them may be another today. */
+export function pairQuery(ids: PairIds) {
+  return queryOptions({
+    ...ASKED_AT_ONCE,
+    queryKey: ['book-doubles', ids.kind, ids.stays, ids.leaves],
+    queryFn: () => askPair(ids),
+    staleTime: 0,
+    retry: retryUnlessUnavailable,
+  });
+}
+
+/** One command on a pair. The answer is the pair as it now stands, under the address it is read at. */
+export function usePairCommand(): UseMutationResult<
+  DoublePair,
+  Error,
+  { ids: PairIds; shown: DoublePair; body: DoubleCommandBody }
+> {
+  const queryClient = useQueryClient();
+  return useBookWrite(async ({ ids, shown, body }) => {
+    const now = await decideOn(
+      shown,
+      () => post(`${pairPath(ids)}/commands`, doublePair, body),
+      () => askPair(ids),
+    );
+    queryClient.setQueryData(pairQuery(ids).queryKey, now);
+    return now;
+  });
+}
+
+/** That two of the list are two: said there, without a look at both. */
+export const useAreTwo = (): UseMutationResult<DoublePair, Error, PairIds> =>
+  useBookWrite((ids: PairIds) =>
+    post(`${pairPath(ids)}/commands`, doublePair, { command: 'apart' }),
+  );

@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import type { SecurityHolding } from '@pb/contracts';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import { RowsSkeleton } from '../../components/ui.js';
+import { useAmounts } from '../../lib/amounts.js';
 import { classHistoryQuery } from './api.js';
 import { classHistory } from './history.js';
 import type { Change } from './history.js';
@@ -30,6 +31,7 @@ export function ClassHistory({
   cls: SecurityHolding;
   all: readonly SecurityHolding[];
 }): ReactNode {
+  const { words } = useAmounts();
   const [isOpen, setIsOpen] = useState(false);
   const read = useQuery({ ...classHistoryQuery(investmentId, cls.classId), enabled: isOpen });
   return (
@@ -46,7 +48,7 @@ export function ClassHistory({
         ) : null
       ) : (
         <ol className="pb-item-list" aria-label={`Versions of ${cls.shortName}`}>
-          {classHistory(read.data, all).map((one) => (
+          {classHistory(read.data, all, words).map((one) => (
             <li key={one.key}>
               <p>
                 <strong>{one.what}</strong>

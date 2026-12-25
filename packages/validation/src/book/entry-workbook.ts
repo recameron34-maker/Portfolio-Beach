@@ -2,7 +2,7 @@ import type { BookFinding, BookKind } from '@pb/contracts';
 import { columnLetters } from '@pb/xlsx';
 import { LATER_COLUMNS, LATER_SHEETS } from './guide.js';
 import type { LaterColumn, LaterSheet } from './guide.js';
-import { BOOK_KIND_ORDER, BOOK_KIND_SPECS } from './kinds.js';
+import { BOOK_KIND_ORDER, BOOK_KIND_SPECS, bookFieldsOf, readFieldsOf } from './kinds.js';
 import type { BookField } from './kinds.js';
 import type { BookGrid } from './reading.js';
 import { counted, inSentence, say } from './say.js';
@@ -71,11 +71,10 @@ interface Known {
   /** How many headings the sheet has had from the start: one from before has none that were added since. */
   size: number;
 }
-function sheetOfKind(kind: BookKind): Known {
+function sheetWith(kind: BookKind, fields: readonly BookField[]): Known {
   const later = laterColumnsOf(kind);
-  const { plural, fields } = BOOK_KIND_SPECS[kind];
   return {
-    name: plural,
+    name: BOOK_KIND_SPECS[kind].plural,
     kind,
     headings: new Map([
       ...later.map(({ label }) => [keyOf(label), null] as const),
@@ -87,6 +86,14 @@ function sheetOfKind(kind: BookKind): Known {
       (SECOND_WAY[kind]?.length ?? 0),
   };
 }
+/**
+ * The sheets of a kind. The entry workbook has one with the names of the clients alone, and the
+ * workbook of investor relations one with all it knows of them: each is known by its own headings.
+ */
+function sheetsOfKind(kind: BookKind): Known[] {
+  const [own, all] = [readFieldsOf(kind), bookFieldsOf(kind)];
+  return (own.length < all.length ? [own, all] : [all]).map((fields) => sheetWith(kind, fields));
+}
 function laterSheet({ name, columns }: LaterSheet): Known {
   return {
     name,
@@ -95,15 +102,16 @@ function laterSheet({ name, columns }: LaterSheet): Known {
     size: columns.length,
   };
 }
-const KNOWN: ReadonlyMap<string, Known> = new Map(
-  [...BOOK_KIND_ORDER.map(sheetOfKind), ...laterSheets().map(laterSheet)].map((known) => [
-    keyOf(known.name),
-    known,
-  ]),
-);
+const KNOWN: ReadonlyMap<string, readonly Known[]> = new Map<string, readonly Known[]>([
+  ...BOOK_KIND_ORDER.map(
+    (kind) => [keyOf(BOOK_KIND_SPECS[kind].plural), sheetsOfKind(kind)] as const,
+  ),
+  ...laterSheets().map((sheet) => [keyOf(sheet.name), [laterSheet(sheet)]] as const),
+]);
 
 /** What the rows of the workbook's sheet of this name are; null when it has none. */
-export const entryKindOf = (name: string): BookKind | null => KNOWN.get(keyOf(name))?.kind ?? null;
+export const entryKindOf = (name: string): BookKind | null =>
+  KNOWN.get(keyOf(name))?.[0]?.kind ?? null;
 
 /** How far down the headings can stand: a line over them is all the workbook has. */
 const ROWS_TO_LOOK_AT = 5;
@@ -167,21 +175,26 @@ function notKept(name: string, { rows }: BookGrid, header: number): BookFinding 
 /** Told by the name of its sheet alone: a list of who is away has a name, a reason and two days too. */
 const TOLD_BY_NAME: BookKind = 'restricted_name';
 
-/**
- * The sheet of the workbook that these headings tell, whatever this one is called; null when they
- * tell none. Of two, the one with more of its headings here.
- */
-export function entryByHeadings(grid: BookGrid): EntrySheet | null {
-  const told = [...KNOWN.values()].flatMap((known) => {
-    const sheet = known.kind === TOLD_BY_NAME ? null : sheetBy(grid, known, false);
-    return sheet?.isTold === true ? [sheet] : [];
-  });
+/** Of the sheets a grid can be, the one with more of its headings here; null when it can be none. */
+function fullest(sheets: readonly EntrySheet[]): EntrySheet | null {
   const held = ({ columns }: EntrySheet): number => Object.keys(columns).length;
-  return told.reduce<EntrySheet | null>(
+  return sheets.reduce<EntrySheet | null>(
     (best, sheet) => (best === null || held(sheet) > held(best) ? sheet : best),
     null,
   );
 }
+
+/**
+ * The sheet of the workbook that these headings tell, whatever this one is called; null when they
+ * tell none.
+ */
+export const entryByHeadings = (grid: BookGrid): EntrySheet | null =>
+  fullest(
+    [...KNOWN.values()].flat().flatMap((known) => {
+      const sheet = known.kind === TOLD_BY_NAME ? null : sheetBy(grid, known, false);
+      return sheet?.isTold === true ? [sheet] : [];
+    }),
+  );
 
 /** The sheets of a file that are the entry workbook's. A file of a team's own has none. */
 export function entrySheetsOf(grids: readonly BookGrid[]): ReadonlyMap<BookGrid, EntrySheet> {
@@ -197,8 +210,8 @@ export function entrySheetsOf(grids: readonly BookGrid[]): ReadonlyMap<BookGrid,
       found.set(grid, { name: explains, ...none, reason });
       continue;
     }
-    const known = KNOWN.get(name);
-    const sheet = known === undefined ? null : sheetBy(grid, known, isWorkbook);
+    const known = KNOWN.get(name) ?? [];
+    const sheet = fullest(known.flatMap((one) => sheetBy(grid, one, isWorkbook) ?? []));
     if (sheet !== null) found.set(grid, sheet);
   }
   return found;

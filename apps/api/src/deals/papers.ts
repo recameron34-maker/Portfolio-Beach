@@ -2,17 +2,17 @@ import { createHash } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { Principal } from '@pb/adapters';
-import { isPaperSection, paperKind } from '@pb/contracts';
+import { dealPaperKind, isPaperSection } from '@pb/contracts';
 import type {
   ConflictCheck,
   DealMemory,
   DealOffer,
+  DealPaperKind,
   DealPapers,
   DealPapersConfig,
   DealSplit,
   EarlierFunds,
   FitThresholds,
-  PaperKind,
   PaperPartBody,
 } from '@pb/contracts';
 import { asSystemActor, schema } from '@pb/db';
@@ -29,6 +29,7 @@ import { requireUuid } from '../common/validate.js';
 import type { AuditWriter } from '../db/db.service.js';
 import { figuresInput } from '../portfolio/loaders.js';
 import { pooledPositionMetrics } from '../portfolio/metrics.js';
+import type { BookCurrency } from '../portfolio/money.js';
 import { fitOf, loadFitBook } from '../pipeline/fit.js';
 import { loadDecisionsInForce } from '../pipeline/ic.js';
 import { NOT_VISIBLE, conflict, loadIcDecisions, loadTasks, person } from '../pipeline/rows.js';
@@ -46,7 +47,7 @@ import type { ConditionLine, PaperFacts } from './paper-sections.js';
  * Everybody who can open the deal can open its papers, so a paper holds nothing that one of them
  * may not read elsewhere: no client, no background check, and of the other deals, the positions
  * and the sponsor only what no wall covers, or what every wall on the deal covers too. A paper
- * that is kept says what it names, so a wall that goes up later closes it (migration 0102).
+ * that is kept says what it names, so a wall that goes up later closes it (migration 0108).
  */
 
 const paper = schema.paper;
@@ -58,6 +59,8 @@ export interface PaperRules {
   look: PaperLook;
   thresholds: FitThresholds;
   conditionTasks: IcConditionTaskConfig;
+  /** The currency of what covers more than this deal: the book's. */
+  asked: BookCurrency;
 }
 
 /** The deal as its page has read it: what every paper about it starts from. */
@@ -76,7 +79,7 @@ export interface DealOnRecord {
 
 const NOT_FOUND = 'Paper not found';
 const UNWRITTEN = 'Nobody has written this part yet.';
-const KINDS: Record<PaperKind, { name: string; extension: string; mediaType: string; to: string }> =
+const KINDS: Record<DealPaperKind, { name: string; extension: string; mediaType: string; to: string }> =
   {
     committee: {
       name: 'committee-paper',
@@ -161,7 +164,7 @@ async function loadFacts(tx: Tx, record: DealOnRecord, rules: PaperRules): Promi
   const isShared = await loadSharedWithReaders(tx, record.deal.id);
   const isSponsorShown = isShared('sponsor', record.deal.sponsorId);
   const deal = isSponsorShown ? record.deal : { ...record.deal, sponsorName: null };
-  const seen = await loadFitBook(tx, asOf);
+  const seen = await loadFitBook(tx, asOf, rules.asked, [record.deal]);
   const isPooled = (c: { clientName: string | null; positionId: string | null }): boolean =>
     c.clientName === null && (c.positionId === null || isShared('investment', c.positionId));
   const book = {
@@ -183,6 +186,7 @@ async function loadFacts(tx: Tx, record: DealOnRecord, rules: PaperRules): Promi
     zone,
     deal,
     isSponsorShown,
+    bookCurrency: rules.asked.currency,
     offer,
     fit: fitOf(book, deal, rules.thresholds),
     split,
@@ -243,7 +247,7 @@ async function loadWritten(tx: Tx, opportunityId: string): Promise<Map<string, W
 async function buildPaper(
   tx: Tx,
   record: DealOnRecord,
-  kind: PaperKind,
+  kind: DealPaperKind,
   rules: PaperRules,
   says: string,
 ): Promise<{ model: DealPaper; names: schema.PaperName[] }> {
@@ -268,7 +272,7 @@ async function buildPaper(
   return { model, names: namedIn(sections, facts) };
 }
 
-function setPaper(model: DealPaper, kind: PaperKind, look: PaperLook, name: string): KeptFile {
+function setPaper(model: DealPaper, kind: DealPaperKind, look: PaperLook, name: string): KeptFile {
   const { extension, mediaType } = KINDS[kind];
   return {
     fileName: `${name}.${extension}`,
@@ -299,7 +303,7 @@ export async function loadDealPapers(
         part: key,
         title,
         help,
-        papers: paperKind.options.filter((kind) => config.papers[kind].sections.includes(key)),
+        papers: dealPaperKind.options.filter((kind) => config.papers[kind].sections.includes(key)),
         words: held?.words ?? null,
         writtenBy: held === undefined ? null : person(held.writtenById, held.writtenByName),
         writtenAt: held?.writtenAt.toISOString() ?? null,
@@ -308,7 +312,7 @@ export async function loadDealPapers(
     }),
     versions: versions.map(({ sentById, sentByName, sentAt, kind, ...row }) => ({
       ...row,
-      kind: paperKind.parse(kind),
+      kind: dealPaperKind.parse(kind),
       sentBy: { id: sentById, name: sentByName ?? NOT_VISIBLE },
       sentAt: sentAt.toISOString(),
       mayOpen: readable.has(row.id),
@@ -367,7 +371,7 @@ export async function draftPaper(
   tx: Tx,
   principal: Principal,
   record: DealOnRecord,
-  kind: PaperKind,
+  kind: DealPaperKind,
   rules: PaperRules,
 ): Promise<KeptFile> {
   const { model } = await buildPaper(
@@ -391,7 +395,7 @@ export async function sendPaper(
   audit: AuditWriter,
   principal: Principal,
   record: DealOnRecord,
-  kind: PaperKind,
+  kind: DealPaperKind,
   rules: PaperRules,
 ): Promise<void> {
   const { deal } = record;

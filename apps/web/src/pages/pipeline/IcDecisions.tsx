@@ -15,7 +15,8 @@ import type { DealDossier, DealStage, IcConditionInput, IcDecision } from '@pb/c
 import { describeActionError } from '../../app/mutations.js';
 import { TableWrap } from '../../components/TableWrap.js';
 import { Badge, Card, EmptyState, NumCell, SectionHeader } from '../../components/ui.js';
-import { formatDate, formatMoneyM, plural } from '../../lib/format.js';
+import { useAmounts } from '../../lib/amounts.js';
+import { formatDate, plural } from '../../lib/format.js';
 import { humanizeState } from '../../lib/states.js';
 import { tableFile } from '../../lib/table-file.js';
 import type { FileColumn } from '../../lib/table-file.js';
@@ -127,6 +128,7 @@ function DecisionForm({
   log: ActionLog;
 }): ReactNode {
   const record = useRecordIcDecision();
+  const { money, unit } = useAmounts();
   const [decisionDate, setDecisionDate] = useState('');
   const [decision, setDecision] = useState<Outcome | ''>('');
   const [amount, setAmount] = useState('');
@@ -261,17 +263,14 @@ function DecisionForm({
         </Dropdown>
       </FluentField>
       <FluentField
-        label="Amount (dollars)"
+        label={`Amount (${unit})`}
         {...(touched && !amountOk
           ? {
               validationState: 'error' as const,
               validationMessage: 'Digits with an optional decimal point, above zero.',
             }
           : {
-              hint:
-                amountText !== '' && amountOk
-                  ? `Reads as ${formatMoneyM(amountText)}.`
-                  : 'Optional.',
+              hint: amountText !== '' && amountOk ? `Reads as ${money(amountText)}.` : 'Optional.',
             })}
       >
         <Input inputMode="decimal" value={amount} onChange={(_e, d) => setAmount(d.value)} />
@@ -346,6 +345,7 @@ export function IcDecisionsCard({
   log: ActionLog | null;
   readOnly?: boolean;
 }): ReactNode {
+  const { money } = useAmounts();
   return (
     <Card testId="ic-decisions">
       <SectionHeader
@@ -393,7 +393,7 @@ export function IcDecisionsCard({
                       </span>
                     )}
                   </td>
-                  <NumCell>{formatMoneyM(d.amount)}</NumCell>
+                  <NumCell>{money(d.amount)}</NumCell>
                   <td>
                     {d.conditions.length === 0 ? (
                       <span className="pb-meta">None</span>

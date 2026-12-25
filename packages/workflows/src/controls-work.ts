@@ -17,6 +17,7 @@ import {
 import type { BackgroundCheckState, SplitState } from './machines-deal.js';
 import {
   approvedStatisticMachine,
+  bookCorrectionMachine,
   capitalNoticeMachine,
   closingMachine,
   dealChangeRequestMachine,
@@ -77,6 +78,7 @@ export const WORK_KINDS = [
   'value_to_propose',
   'suggestion',
   'file',
+  'correction',
   'extraction',
   'document',
   'late_documents',
@@ -113,6 +115,7 @@ export const WORK_STEPS = [
   'decide_suggestion',
   'settle_rows',
   'approve_rows',
+  'decide_correction',
   'review_figures',
   'classify_document',
   'ask_manager',
@@ -163,11 +166,21 @@ export interface WorkPerson {
   gone?: boolean | undefined;
 }
 
+/** Two records somebody asked to join, or to make two again: the one that stays, and the other. */
+export interface WorkPair {
+  kind: 'sponsor' | 'fund' | 'company' | 'client' | 'contact';
+  stays: WorkAbout & { sponsor: string | null };
+  leaves: WorkAbout & { sponsor: string | null };
+}
+
 /** What the page writes a line's title and its small print from. */
 export interface WorkFacts {
   /** The record's own words: a title, a summary, a file name, what a comment says. */
   text: string | null;
-  /** A code: the type of a notice, a paper, a change or a note, the rule of an exception, a wording's own, why a deal is to be moved. */
+  /**
+   * A code: the type of a notice, a paper, a change or a note, the rule of an exception, a wording's
+   * own, what a correction asks for, why a deal is to be moved.
+   */
   code: string | null;
   /** The quarter end a value, a package or a report is for. */
   periodEnd: string | null;
@@ -178,9 +191,10 @@ export interface WorkFacts {
   count: number | null;
   /** The day somebody last did something about it: a manager was asked, a client asked, a call was held. */
   on: string | null;
-  /** Who, by name: who wrote the comment, who asked at the client. */
+  /** Who, by name: who wrote the comment, who asked at the client, who asked for a correction. */
   by: string | null;
   payment: WorkPayment | null;
+  pair: WorkPair | null;
 }
 
 /** What a line is about, as the caller names records: it needs an id and the name to show. */
@@ -209,8 +223,8 @@ export interface WorkItem<A extends WorkAbout> {
 
 /* ---- The day and the week ---- */
 
-/** In the order they are read. */
-export const WORK_GROUPS = ['overdue', 'this_week', 'later', 'no_date'] as const;
+/** In the order they are read: what has no date waits already, and what comes later does not. */
+export const WORK_GROUPS = ['overdue', 'this_week', 'no_date', 'later'] as const;
 export type WorkGroup = (typeof WORK_GROUPS)[number];
 
 /** The Sunday the week ends on; on a Saturday or a Sunday, the week that comes counts as this one. */
@@ -277,6 +291,7 @@ const NO_FACTS: WorkFacts = {
   on: null,
   by: null,
   payment: null,
+  pair: null,
 };
 
 /** A line of a record that waits for whoever holds a role. */
@@ -611,6 +626,39 @@ export function fileWork<A extends WorkAbout>(
       since: file.since,
     },
   );
+}
+
+/**
+ * What somebody asked to put right in the book, for a second person: a file or a form to take back,
+ * two records to join, or two that were joined to make two again (docs/18 section 28).
+ */
+export function correctionWork<A extends WorkAbout>(asked: {
+  /** The file, or the request about two records. */
+  id: string;
+  what: 'take_back' | 'join' | 'part';
+  /** Null for two records: they are the pair. */
+  fileName: string | null;
+  pair: WorkPair | null;
+  askedBy: string;
+  askerName: string | null;
+  since: string;
+}): WorkItem<A> | null {
+  const next = nextOf(
+    movesAhead(bookCorrectionMachine, 'Asked', (command) => command === 'approve'),
+    { approve: 'decide_correction' },
+  );
+  return next === null
+    ? null
+    : lineOf<A>(
+        'correction',
+        { id: asked.id, about: null },
+        {
+          ...next,
+          facts: { text: asked.fileName, code: asked.what, by: asked.askerName, pair: asked.pair },
+          bars: [asked.askedBy],
+          since: asked.since,
+        },
+      );
 }
 
 /** Figures read from a paper that nobody has approved. A run that failed has opened an exception. */

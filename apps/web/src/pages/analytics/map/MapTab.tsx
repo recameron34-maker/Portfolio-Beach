@@ -22,6 +22,7 @@ import {
   SectionHeader,
   Toolbar,
 } from '../../../components/ui.js';
+import { anyConverted, inBookCurrency, keptIn } from '../../../lib/currency-words.js';
 import { formatDate, formatMoic, formatMoneyM, labelOf, plural } from '../../../lib/format.js';
 import { headOfficeText, whyUnplaced } from '../../../lib/head-office.js';
 import { useListAddress } from '../../../lib/list-address.js';
@@ -111,7 +112,8 @@ function PositionLine({ position }: { position: InvestmentSummary }): ReactNode 
         {position.companyName}
       </Link>
       <span className="pb-map-position-meta">
-        {position.sponsorName}, {position.vehicleName}
+        {[position.sponsorName, position.vehicleName].join(', ')}
+        {position.converted === undefined ? null : `. ${keptIn(position.converted)}`}
       </span>
       <span className="pb-map-position-figures">
         <Badge tone="neutral" plain>
@@ -126,6 +128,22 @@ function PositionLine({ position }: { position: InvestmentSummary }): ReactNode 
       </span>
       {open.length === 0 ? null : <span className="pb-map-position-meta">{open.join('. ')}</span>}
     </li>
+  );
+}
+
+/** The first cell of a table's row: the company, and under it the number and what it is kept in. */
+function CompanyCell({ position }: { position: InvestmentSummary }): ReactNode {
+  return (
+    <td className="pb-col-text">
+      <Link to="/portfolio/$id" params={{ id: position.id }}>
+        {position.companyName}
+      </Link>
+      <span className="pb-cell-sub">
+        {[position.investmentNumber, keptIn(position.converted)]
+          .filter((part) => part !== null)
+          .join('. ')}
+      </span>
+    </td>
   );
 }
 
@@ -170,7 +188,7 @@ export function MapTab(): ReactNode {
   const [tourAt, setTourAt] = useState<number | null>(null);
 
   const items = page.data?.items;
-  const { sites, unplaced, shown, vehicles, sectors } = useMemo(() => {
+  const { sites, unplaced, shown, vehicles, sectors, another } = useMemo(() => {
     const all = (items ?? []).filter((p) => MAP_DEAL_TYPES.includes(p.dealType));
     const passing = filterPositions(items ?? [], filters);
     return {
@@ -178,6 +196,7 @@ export function MapTab(): ReactNode {
       shown: passing,
       vehicles: vehiclesOf(all),
       sectors: distinct(all.map((p) => p.sector)),
+      another: anyConverted(all),
     };
   }, [items, filters]);
   const stops = useMemo(() => tourOrder(sites), [sites]);
@@ -371,6 +390,7 @@ export function MapTab(): ReactNode {
         items={[
           `As of ${formatDate(page.data.asOf)}`,
           'Co-investments and single-asset CVs visible to you',
+          ...inBookCurrency(another),
         ]}
       />
       <div className="pb-tiles" data-testid="map-tiles">
@@ -522,12 +542,7 @@ export function MapTab(): ReactNode {
                         onPointerEnter={() => setHighlighted(site?.key ?? null)}
                         onPointerLeave={() => setHighlighted(null)}
                       >
-                        <td className="pb-col-text">
-                          <Link to="/portfolio/$id" params={{ id: p.id }}>
-                            {p.companyName}
-                          </Link>
-                          <span className="pb-cell-sub">{p.investmentNumber}</span>
-                        </td>
+                        <CompanyCell position={p} />
                         <td className="pb-col-text">
                           {site === undefined ? null : siteLabel(site)}
                         </td>
@@ -583,12 +598,7 @@ export function MapTab(): ReactNode {
               <tbody>
                 {unplaced.map((p) => (
                   <tr key={p.id}>
-                    <td className="pb-col-text">
-                      <Link to="/portfolio/$id" params={{ id: p.id }}>
-                        {p.companyName}
-                      </Link>
-                      <span className="pb-cell-sub">{p.investmentNumber}</span>
-                    </td>
+                    <CompanyCell position={p} />
                     <td className="pb-col-text">
                       {headOfficeText(p.hq)}
                       {whyUnplaced(p.hq) === null ? null : (

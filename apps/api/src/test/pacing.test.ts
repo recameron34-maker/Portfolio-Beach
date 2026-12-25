@@ -15,6 +15,7 @@ import {
 import type { PacingView } from '@pb/contracts';
 import type { DbHandle } from '@pb/db';
 import { createTestDb } from '@pb/db/testing';
+import definitions from '../../../../config/definitions.json' with { type: 'json' };
 import pacingJson from '../../../../config/pacing.json' with { type: 'json' };
 import { PacingService } from '../analytics/pacing.service.js';
 import type { Logger } from '../common/logging.js';
@@ -77,7 +78,7 @@ describe('config/pacing.json at startup, beside the record', () => {
     };
     const db = await createTestDb();
     try {
-      const service = new PacingService(new DbService(db), config, logger);
+      const service = new PacingService(new DbService(db), config, logger, definitions);
       expect((await service.view(operations, 'req-empty', '2025-12-31')).vehicles).toEqual([]);
     } finally {
       await db.close();
@@ -163,6 +164,7 @@ describe('GET /analytics/pacing (M17, docs/08 section 14, decision 0033)', () =>
       h.app.get(DbService),
       pacingConfig.parse({ ...pacingJson, plans: [...pacingJson.plans, typo] }),
       logger,
+      definitions,
     );
     // A reader who is shown no plan of a vehicle without commitments reads no planned name.
     await service.view(principalOf('viewer.one'), 'req-off-record-0', h.dataset.asOf);
@@ -206,7 +208,7 @@ describe('GET /analytics/pacing (M17, docs/08 section 14, decision 0033)', () =>
         const rows = list.items.filter((r) => r.vehicleId === vehicle.vehicleId);
         const commitments = rows.map((r) => ({
           vintage: r.vintage,
-          amount: r.amount,
+          amount: r.amount!,
           currency: 'USD',
         }));
         const plan = pacingPlanFor(config, vehicle.vehicleName);

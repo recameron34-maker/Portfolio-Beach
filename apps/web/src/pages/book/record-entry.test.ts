@@ -13,6 +13,7 @@ import {
   notEnteredWords,
   readForm,
   refusalOf,
+  saysTheSame,
   standingAt,
   startOf,
 } from './record-entry.js';
@@ -486,6 +487,42 @@ describe('a refusal', () => {
     });
   });
 
+  it('says what looks like a slip beside its field, and that it can be saved as it is', () => {
+    const doubt = 'This says that one EUR was worth 0.92 US dollars.';
+    const sure = 'If it is right as it is, save it as typed.';
+    const error = refused(422, doubt, [
+      { path: 'values.dollars', message: doubt },
+      { path: 'confirmed', message: sure },
+    ]);
+    const refusal = refusalOf(error, fieldsShown('exchange_rate', {}, null));
+    expect(refusal).toEqual({
+      fields: { dollars: doubt },
+      reason: null,
+      confirm: sure,
+      rest: [],
+    });
+    // Once its form is closed there is nothing left to save as it was typed.
+    expect(notEnteredWords('Add exchange rate', error, refusal)).toBe(
+      `Add exchange rate: nothing was saved. ${doubt}`,
+    );
+  });
+
+  it('stands while its field says the same, however it is written', () => {
+    const same = (key: string, sent: string | undefined, now: string | undefined): boolean =>
+      saysTheSame(
+        'exchange_rate',
+        key,
+        sent === undefined ? {} : { [key]: sent },
+        now === undefined ? {} : { [key]: now },
+      );
+    expect(same('dollars', '0.92', '0.9200')).toBe(true);
+    expect(same('dollars', '0.92', '0.93')).toBe(false);
+    expect(same('dollars', '0.92', '')).toBe(false);
+    expect(same('dollars', 'about 1', 'about one')).toBe(false);
+    expect(same('note', undefined, ' ')).toBe(true);
+    expect(same('note', undefined, 'As the bank wrote it')).toBe(false);
+  });
+
   it('says what else went wrong in the words every page uses', () => {
     expect(refusalOf(refused(403, 'This needs one of: operations'), shown).rest).toEqual([
       'Your role cannot do this. This needs one of: operations',
@@ -541,6 +578,25 @@ describe('what a form did', () => {
         ...change,
       },
     ],
+  });
+
+  it('does not ask again what the person has answered', () => {
+    const doubt =
+      'It looks like how many EUR one US dollar bought: if it is, write 1 divided by it.';
+    const other = 'The day is later than today.';
+    const finding = { severity: 'warning' as const, cell: null };
+    const file = row('exchange_rate', {
+      title: 'EUR, Mar 31, 2025',
+      findings: [
+        { ...finding, code: 'wrong_way_round', field: 'dollars', message: doubt },
+        { ...finding, code: 'later_than_today', field: 'date', message: other },
+      ],
+    });
+    const added = 'Exchange rate added: EUR, Mar 31, 2025.';
+    const sent = { dollars: '0.92' };
+    expect(enteredWords('exchange_rate', file, sent, false)).toBe(`${added} ${doubt} ${other}`);
+    const answered = [`${doubt} And one more.`];
+    expect(enteredWords('exchange_rate', file, sent, false, answered)).toBe(`${added} ${other}`);
   });
 
   it('names what was added, and says what was filled in for it', () => {

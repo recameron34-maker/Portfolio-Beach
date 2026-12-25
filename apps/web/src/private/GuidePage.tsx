@@ -3,6 +3,7 @@ import { Link } from '@tanstack/react-router';
 import { EVERYTHING } from '@pb/contracts';
 import { Card, PageHeader, SectionHeader } from '../components/ui.js';
 import { MISSING } from '../lib/format.js';
+import { INVESTORS_LINK, RELATIONS_LINK } from './nav.js';
 import '../pages/book/book.css';
 import './private.css';
 
@@ -47,14 +48,23 @@ const PARTS: readonly Part[] = [
       },
       {
         name: 'Settle what it asks',
-        does: 'A name that could be two, or a column that could be read two ways, is asked about once. The portal does not guess.',
+        does: (
+          <>
+            Under <b>To settle</b> stands what the file leaves open, in a few questions: a name
+            written in two ways, an amount with the other sign, a word that is in no list. One
+            answer holds for every row it is about. The portal does not guess. You can add what is
+            ready first: the rest waits, and adding the same file again asks about it. Nothing is
+            added twice.
+          </>
+        ),
       },
       {
         name: 'Add it to the book',
         does: (
           <>
             Choose <b>Add to the book</b>, or <b>Send for review</b>: the file then waits on the
-            same page, under <b>Taken in before</b>, until somebody opens it and adds its rows.
+            same page, under <b>Taken in before</b>, until somebody opens it and adds its rows. The
+            next page says when your work is saved and the tab can be closed, and what to do next.
           </>
         ),
       },
@@ -77,6 +87,19 @@ const PARTS: readonly Part[] = [
             your own totals. They are as of today; the chart NAV by quarter has the NAV at each
             quarter&apos;s end. Where they differ, <Link to="/data/records">Records</Link> says
             where each record came from.
+          </>
+        ),
+      },
+      {
+        name: 'Put the logos in',
+        does: (
+          <>
+            Add the file of logos you were given under <Link to="/data/logos">Logos</Link>, once.
+            They then stand beside the names of your sponsors, funds and companies, also of those
+            that come later. Where a match is likely and not certain, that page asks. The names are
+            matched here in the portal, and none is sent anywhere. For a picture of your own, press{' '}
+            <b>Add a logo</b> on the page of an investment or a sponsor; the page Logos takes many
+            at once.
           </>
         ),
       },
@@ -218,6 +241,44 @@ const PARTS: readonly Part[] = [
         ),
       },
       {
+        name: 'Something added by mistake',
+        does: (
+          <>
+            Open the file under <b>Taken in before</b> and choose <b>Take this file back</b>, or
+            open the record and choose <b>Take it back</b> beside the form it came from. You see
+            what leaves the book, and what later work rests on it. Once somebody else approves it,
+            the book reads as if it had never come, and the right file goes in as a new one. While
+            you work alone, the page offers you <b>Take a second look</b> to approve it yourself.
+            The page of the file and the audit trail keep saying what happened.
+          </>
+        ),
+      },
+      {
+        name: 'The same one twice',
+        does: (
+          <>
+            A sponsor, a fund, a company, a client or a person can be on record under two names. The
+            line over the kinds of record under <Link to="/data/records">Records</Link> leads to{' '}
+            <b>Entered twice</b>, which lists the ones whose names are alike. Look at both, choose
+            the one that stays and <b>Ask to join them</b>. Once somebody else approves it,
+            everything on record with the other one is with the one that stays, and either name
+            finds it. Two that only sound alike: <b>They are two</b>, and the portal does not ask
+            again.
+          </>
+        ),
+      },
+      {
+        name: 'A paper that comes again',
+        does: (
+          <>
+            Add a corrected statement, notice or report like the first one: you see what it changes
+            before anything is added. Both papers are kept. The page of each shows what changed,
+            figure by figure, and the earlier one says <b>Replaced by a later one</b>. A notice that
+            is close to one on record is asked about: it corrects that one, or both count.
+          </>
+        ),
+      },
+      {
         name: 'A look each week',
         does: (
           <>
@@ -303,6 +364,16 @@ const PARTS: readonly Part[] = [
     inOrder: false,
     steps: [
       {
+        name: 'Larger words',
+        does: (
+          <>
+            <b>Text size</b> at the top of the page (on a phone, in the menu) makes the words and
+            everything around them larger or smaller. It is kept in that browser alone, so each of
+            you chooses your own.
+          </>
+        ),
+      },
+      {
         name: 'Anything by its name',
         does: (
           <>
@@ -361,6 +432,19 @@ const PARTS: readonly Part[] = [
         does: `Where something is missing the page shows "${MISSING}" and says why, never a 0 or a guess. A NAV rests on the last approved value, and the page of the investment says of which day.`,
       },
       {
+        name: 'Another currency',
+        does: (
+          <>
+            A record keeps the currency it was given in, and a file that names none is read in that
+            of what each row is about. What adds up several vehicles is in US dollars, each amount
+            at the exchange rate of its own day. The rates go on the sheet Exchange rates of the
+            entry workbook, or one at a time under <Link to="/data/records">Records</Link>.{' '}
+            <Link to="/data/missing">What is missing</Link> lists the days one is needed for, and
+            until it is there the figure stays open.
+          </>
+        ),
+      },
+      {
         name: 'Its source',
         does: (
           <>
@@ -397,9 +481,10 @@ const PARTS: readonly Part[] = [
         does: (
           <>
             Under <Link to="/team">Versions and team</Link> the owner gives a name and a role and
-            chooses <b>Invite</b>. The page then shows an address and a code, once: pass both on.
-            Each person pairs an authenticator app of their own. Access ends after 30 days unless
-            the owner extends it there.
+            chooses <b>Invite</b>. The page then shows a message with a link, once: send it to that
+            person alone. They open the link, scan the code it shows with an authenticator app and
+            enter the six digits. They sign in with the link each time, so they keep the message.
+            Access ends after 30 days unless the owner extends it there.
           </>
         ),
       },
@@ -407,10 +492,22 @@ const PARTS: readonly Part[] = [
         name: 'A second look',
         does: (
           <>
-            Whoever prepares a value on the board or a package does not approve it, and whoever
-            leads a deal does not say whether there is a conflict: a reviewer or the owner does. An
-            owner who works alone chooses <b>Take a second look</b> at the top of the page (on a
-            phone, in the menu), and the audit trail says so.
+            Whoever prepares a value on the board or a package, or asks to take something back, does
+            not approve it, and whoever leads a deal does not say whether there is a conflict: a
+            reviewer or the owner does. An owner who works alone chooses <b>Take a second look</b>{' '}
+            at the top of the page (on a phone, in the menu), and the audit trail says so.
+          </>
+        ),
+      },
+      {
+        name: 'Investor relations',
+        does: (
+          <>
+            <Link to={RELATIONS_LINK.to}>Investor relations</Link> has what is due with the clients
+            and prospects, and the way to the page of each: its people, meetings, requests, reports,
+            special terms and dates.{' '}
+            <Link to={INVESTORS_LINK.to}>Prompts and a blank workbook</Link> help that team to
+            collect it from its own mail and files.
           </>
         ),
       },

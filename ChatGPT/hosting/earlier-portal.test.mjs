@@ -185,8 +185,9 @@ test('the versions and the papers of the full portal open as they were saved', a
   const at = open(t, full.tables);
   const browser = await inPortal(at, signIn.ownerCode);
   const page = pageOf(at, browser);
-  // The store was saved before it could keep a logo.
-  assert.deepEqual(lasting(await page.state()), { ...full.answers.state, logo: null });
+  // The store was saved before it could keep a logo, of the firm or of anybody else.
+  assert.deepEqual(lasting(await page.state()), { ...full.answers.state, logo: null, logos: 0 });
+  assert.deepEqual(await page.logos(), { library: null, picks: [], changed: 0 });
   const { versions, used } = await page.versions();
   assert.deepEqual({ versions, used }, full.answers.versions);
   for (const [version, , body] of full.tables.book_parts.rows)
@@ -218,4 +219,9 @@ test('the next versions, papers and a logo join them, and the oldest version giv
   assert.equal(kept.status, 200);
   const logo = await page.changeLogo(new Blob([Buffer.from('\x89PNG\r\n\x1a\n', 'latin1')]));
   assert.deepEqual((await page.state()).logo, logo);
+  // The logos of sponsors and companies come from a kept file, and people say of single ones.
+  const library = await page.giveLogos(Buffer.from('A made-up file of logos.'));
+  assert.equal(library.library?.sha, digest(Buffer.from('A made-up file of logos.')));
+  const said = await page.pickLogos([{ record: 'sponsor:harborlightpartners', picture: null }]);
+  assert.deepEqual([said.picks.length, (await page.state()).logos], [1, 2]);
 });

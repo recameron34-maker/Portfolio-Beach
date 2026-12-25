@@ -16,6 +16,11 @@ export interface TableRecord {
   id: string;
   name: string;
 }
+/** Where a table stands: on the page of which record, and among amounts in which currency. */
+export interface TablePlace {
+  record: TableRecord | null;
+  currency: string;
+}
 
 const WHAT = 'The rows of this list, as the person who made the file may see them.';
 const LONGEST_FILE_NAME = 80;
@@ -34,7 +39,7 @@ export const fileNameOf = (words: string, { at }: Pick<ExportRecord, 'at'>): str
 export async function takeAway(
   file: TableFile,
   rows: TableRows,
-  record: TableRecord | null,
+  { record, currency }: TablePlace,
   reason: string | undefined,
 ): Promise<string> {
   const title = file.title ?? LISTS[file.list].title;
@@ -54,6 +59,7 @@ export async function takeAway(
       record: of?.name,
       narrowed: file.narrowed,
       asOf: file.asOf,
+      currency,
       rows: count,
       reason,
       made,

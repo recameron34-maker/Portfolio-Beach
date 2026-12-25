@@ -10,13 +10,12 @@ import {
   Badge,
   Card,
   EmptyState,
-  NumCell,
   PageHeader,
   RowsSkeleton,
   SectionHeader,
   TabNav,
 } from '../../components/ui.js';
-import { formatDate, formatMoneyMIn, MISSING, plural } from '../../lib/format.js';
+import { formatDate, MISSING, plural } from '../../lib/format.js';
 import { tableFile } from '../../lib/table-file.js';
 import { useActionLog } from '../../lib/workflow.js';
 import type { ActionLog } from '../../lib/workflow.js';
@@ -26,6 +25,7 @@ import { EditRecordButton } from '../book/RecordButton.js';
 import { comingBackQuery } from './deal-api.js';
 import { comingBackColumns } from './deal-files.js';
 import { lastDecisionWords, rateWords, wantedWords, whenWords } from './deal-words.js';
+import { SumsCell } from './SumsCell.js';
 import './pipeline.css';
 
 const META =
@@ -111,7 +111,7 @@ export function ComingBackTable({
                     <span className="pb-cell-sub">{formatDate(r.investedAsOf)}</span>
                   )}
                 </td>
-                <NumCell>{formatMoneyMIn(r.ourCommitment, r.currency)}</NumCell>
+                <SumsCell sums={r.ourCommitments} />
                 <td className="pb-col-text">
                   {r.lastDecision === null ? (
                     (decided ?? MISSING)

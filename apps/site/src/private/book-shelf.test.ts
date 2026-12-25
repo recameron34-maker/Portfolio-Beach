@@ -567,11 +567,18 @@ describe('the versions kept', () => {
     expect(new Set(kept.slice(5).map((saved) => Math.floor(saved.at / DAY))).size).toBe(5);
   });
 
-  it('leaves room in the store whatever the team saves', () => {
-    // Past the free plan's gigabyte every write fails, a sign-in included. One version more than
-    // are kept is there while it is saved; the team book beside it has two copies of 8 MB.
+  it('leaves room in the store whatever the team saves, and costs nothing more', () => {
+    // One store holds 10 GB on the host's paid plan, and past that every write fails, a sign-in
+    // included. The first 5 GB are in the price of the plan. One version more than are kept is
+    // there while it is saved; the team book beside it has two copies of 8 MB.
     const most = Math.max(BOOKS_BUDGET, KEEP_ALWAYS * BOOK_LIMIT) + BOOK_LIMIT + FILES_BUDGET;
-    expect(most + 2 * 8 * 1024 * 1024).toBeLessThan(0.97e9);
+    expect(most + 2 * 8 * 1024 * 1024).toBeLessThan(4.85e9);
+  });
+
+  it('has room for the papers of a team over some years', () => {
+    // Fifty funds and companies, each with four reports of 5 MB and eight notices of 0.5 MB a year.
+    const year = 50 * (4 * 5 + 8 * 0.5) * 1024 * 1024;
+    expect(FILES_BUDGET / year).toBeGreaterThan(3);
   });
 
   it('remembers the versions that went by number, and no more than it says', () => {
@@ -657,5 +664,120 @@ describe('the versions kept', () => {
       { n: KEEP_LAST },
     ]);
     expect(await bytesOf(shelf)).toEqual(book(`version ${String(KEEP_LAST + 5)}`));
+  });
+});
+
+describe('the logos of sponsors and companies', () => {
+  /** A name as the page compares it, with what it is the name of. */
+  const SPONSOR = 'sponsor:harborlightpartners';
+  const COMPANY = 'company:société2';
+  /** A library of two pictures: the second lies across the end of the first part of 1 MB. */
+  const library = new Uint8Array(1024 * 1024 + 500);
+  library.set(PNG, 100);
+  library.set(PNG, 1024 * 1024 - 10);
+  const sha = shaOf(library);
+  const first = `${sha}.100.${String(PNG.length)}.l`;
+  const second = `${sha}.${String(1024 * 1024 - 10)}.${String(PNG.length)}.d`;
+  type Ask = ReturnType<typeof asker>;
+  const tell = (ask: Ask, who: ShelfSeat, path: string, said: unknown): Promise<Response> =>
+    ask(who, 'POST', path, { body: Buffer.from(JSON.stringify(said)) });
+  const told = async (ask: Ask): Promise<unknown> =>
+    (await ask(seat('reader'), 'GET', '/logos')).json();
+  /** A store with the library in it. */
+  async function withLibrary(): Promise<Ask> {
+    const ask = asker(new BookShelf(storage()));
+    expect((await ask(seat(), 'PUT', `/files/${sha}`, { body: library })).status).toBe(200);
+    expect((await tell(ask, seat(), '/logos/library', { sha })).status).toBe(200);
+    return ask;
+  }
+
+  it('come from one kept file, which everyone who may change the book can name', async () => {
+    const ask = asker(new BookShelf(storage()));
+    expect(await told(ask)).toEqual({ library: null, picks: [], changed: 0 });
+    const missing = await tell(ask, seat(), '/logos/library', { sha });
+    expect(missing.status).toBe(422);
+    expect(await missing.json()).toEqual({ error: 'That file is not in the private store.' });
+    await ask(seat(), 'PUT', `/files/${sha}`, { body: library });
+    expect((await tell(ask, seat('reader'), '/logos/library', { sha })).status).toBe(403);
+    const given = await tell(ask, seat(), '/logos/library', { sha });
+    const now = {
+      library: { sha, bytes: library.length, at: NOW, by: 'Alex Example' },
+      picks: [],
+      changed: 1,
+    };
+    expect(await given.json()).toEqual(now);
+    expect(await told(ask)).toEqual(now);
+  });
+
+  it('are read as pieces of kept files, many at once, in the order they are asked for', async () => {
+    const ask = await withLibrary();
+    const read = await tell(ask, seat('reader'), '/logos/pieces', { pieces: [second, first] });
+    expect(read.status).toBe(200);
+    const bytes = Buffer.from(await read.arrayBuffer());
+    expect(bytes.equals(Buffer.concat([PNG, PNG]))).toBe(true);
+    for (const pieces of [
+      [`${sha}.${String(library.length - 1)}.2.l`],
+      [`${'a'.repeat(64)}.0.1.l`],
+    ]) {
+      const refused = await tell(ask, seat(), '/logos/pieces', { pieces });
+      expect(refused.status, String(pieces)).toBe(404);
+    }
+    for (const pieces of [[`${sha}.0.0.l`], ['../book'], [first, 5], 'all', []])
+      expect((await tell(ask, seat(), '/logos/pieces', { pieces })).status).toBe(422);
+    const all = `${sha}.0.${String(library.length)}.l`;
+    const tooMuch = Array.from({ length: 8 }, () => all);
+    expect((await tell(ask, seat(), '/logos/pieces', { pieces: tooMuch })).status).toBe(413);
+  });
+
+  it('keep what a person says of a name: this picture, none, or nothing any more', async () => {
+    const ask = await withLibrary();
+    const said = [
+      { record: SPONSOR, picture: first },
+      { record: COMPANY, picture: null },
+    ];
+    expect((await tell(ask, seat(), '/logos/picks', { picks: said })).status).toBe(200);
+    const by = { at: NOW, by: 'Alex Example' };
+    expect(await told(ask)).toMatchObject({
+      picks: said.map((pick) => ({ ...pick, ...by })),
+      changed: 2,
+    });
+    // The next one's word takes its place, and a name nothing is said of is matched again.
+    const answer = await tell(ask, seat('reviewer', 'Kim Reviewer'), '/logos/picks', {
+      picks: [{ record: SPONSOR }, { record: COMPANY, picture: second }],
+    });
+    expect(await answer.json()).toMatchObject({
+      picks: [{ record: COMPANY, picture: second, at: NOW, by: 'Kim Reviewer' }],
+      changed: 3,
+    });
+  });
+
+  it('are taken only from who may change the book, and only as pieces of files that are kept', async () => {
+    const ask = await withLibrary();
+    const pick = (record: unknown, picture: unknown, who = seat()): Promise<Response> =>
+      tell(ask, who, '/logos/picks', { picks: [{ record, picture }] });
+    expect((await pick(SPONSOR, first, seat('reader'))).status).toBe(403);
+    for (const [record, picture] of [
+      ['harborlight', first],
+      ['sponsor:Harborlight Partners', first],
+      [`company:${'a'.repeat(301)}`, first],
+      [5, first],
+      [SPONSOR, `${'a'.repeat(64)}.0.10.l`],
+      [SPONSOR, `${sha}.0.10`],
+      [SPONSOR, `${sha}.0.${String(LOGO_LIMIT + 1)}.l`],
+      [SPONSOR, 5],
+    ])
+      expect((await pick(record, picture)).status, String([record, picture])).toBe(422);
+    const many = Array.from({ length: 2001 }, () => ({ record: SPONSOR, picture: first }));
+    expect((await tell(ask, seat(), '/logos/picks', { picks: many })).status).toBe(422);
+    expect((await ask(seat(), 'POST', '/logos/picks', { body: Buffer.from('{') })).status).toBe(
+      422,
+    );
+    expect(await told(ask)).toMatchObject({ picks: [], changed: 1 });
+  });
+
+  it('are heard of by every open page with the state of the book', async () => {
+    const ask = await withLibrary();
+    const state = await (await ask(seat('reader'), 'GET', '/state')).json();
+    expect(state).toMatchObject({ logos: 1 });
   });
 });

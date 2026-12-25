@@ -173,7 +173,8 @@ export const statedValueMachine: Machine<StatedValueState, StatedValueCommand> =
 
 // ---- 2. Staging records (docs/18 section 2) --------------------------------------------------
 export type StagingState = 'new' | 'validated' | 'flagged' | 'approved' | 'rejected' | 'promoted';
-export type StagingCommand = 'validate' | 'flag' | 'revalidate' | 'reject' | 'approve' | 'promote';
+export type StagingCommand =
+  'validate' | 'flag' | 'revalidate' | 'reject' | 'withdraw' | 'approve' | 'promote';
 
 /**
  * A flagged row reads well once it is put right itself; a row of the book also once it is compared
@@ -184,10 +185,23 @@ const rowIsSettled: Check = (ctx) =>
     ? null
     : 'a flagged row must be edited before revalidation';
 
+/** A row that still waits when its file is taken back, or when a newer reading takes its place. */
+const goesWithItsFile = (
+  from: readonly StagingState[],
+): Transition<StagingState, StagingCommand>[] =>
+  from.map((state) => ({
+    from: state,
+    to: 'rejected',
+    command: 'withdraw',
+    roles: ['service'],
+    precondition: requireReason,
+    note: 'A step of the system, with the reason the file has (section 28).',
+  }));
+
 export const stagingMachine: Machine<StagingState, StagingCommand> = {
   name: 'staging',
   states: ['new', 'validated', 'flagged', 'approved', 'rejected', 'promoted'],
-  commands: ['validate', 'flag', 'revalidate', 'reject', 'approve', 'promote'],
+  commands: ['validate', 'flag', 'revalidate', 'reject', 'withdraw', 'approve', 'promote'],
   initial: 'new',
   terminal: ['rejected', 'promoted'],
   transitions: [
@@ -207,6 +221,7 @@ export const stagingMachine: Machine<StagingState, StagingCommand> = {
       roles: ['operations'],
       precondition: requireReason,
     },
+    ...goesWithItsFile(['flagged', 'validated']),
     {
       from: 'validated',
       to: 'approved',
@@ -1645,6 +1660,76 @@ export const nextStepMachine: Machine<NextStepState, NextStepCommand> = {
   ],
 };
 
+// ---- 28. Taking back what a file wrote (docs/18 section 28, decision 0041 D39) ----------------
+export type BookCorrectionState = 'Asked' | 'Approved' | 'Done' | 'Refused' | 'Withdrawn';
+export type BookCorrectionCommand = 'approve' | 'refuse' | 'withdraw' | 'finish';
+
+const notWhoAsked = notSameAs(
+  'askedBy',
+  'whoever asked for it cannot decide on it as well: a second person does (SEC-5.6)',
+);
+
+/**
+ * core.book_correction.state: one person asks, with a reason, and another decides. An approval is
+ * for what the approver was shown, so it is refused once that has changed, and while later work
+ * rests on what would leave unless only the rest was asked for. Approved is no resting place: the
+ * same transaction carries it out, or none of it happened.
+ */
+export const bookCorrectionMachine: Machine<BookCorrectionState, BookCorrectionCommand> = {
+  name: 'book_correction',
+  states: ['Asked', 'Approved', 'Done', 'Refused', 'Withdrawn'],
+  commands: ['approve', 'refuse', 'withdraw', 'finish'],
+  initial: 'Asked',
+  terminal: ['Done', 'Refused', 'Withdrawn'],
+  transitions: [
+    {
+      from: 'Asked',
+      to: 'Approved',
+      command: 'approve',
+      roles: ['approver'],
+      precondition: all(
+        notWhoAsked,
+        flag(
+          'asAsked',
+          true,
+          'what it would do has changed since it was asked for: refuse this one, and have it asked for again',
+        ),
+        flag(
+          'asShown',
+          true,
+          'what it would do has changed since this page was opened: read it again, then decide',
+        ),
+        flag(
+          'nothingRestsOnIt',
+          true,
+          'something in the book rests on it now: withdraw or refuse this, and ask to take back the rest only',
+        ),
+      ),
+    },
+    {
+      from: 'Asked',
+      to: 'Refused',
+      command: 'refuse',
+      roles: ['approver'],
+      precondition: all(notWhoAsked, requireReason),
+    },
+    {
+      from: 'Asked',
+      to: 'Withdrawn',
+      command: 'withdraw',
+      roles: ['operations', 'deal_team', 'approver'],
+      precondition: isAmong('askers', 'only whoever asked for it withdraws it'),
+    },
+    {
+      from: 'Approved',
+      to: 'Done',
+      command: 'finish',
+      roles: ['service'],
+      note: 'A step of the approval, in the same transaction; nobody sends it.',
+    },
+  ],
+};
+
 export const MACHINES = {
   valuation: valuationMachine,
   statedValue: statedValueMachine,
@@ -1672,4 +1757,5 @@ export const MACHINES = {
   task: taskMachine,
   scheduleEntry: scheduleEntryMachine,
   nextStep: nextStepMachine,
+  bookCorrection: bookCorrectionMachine,
 } as const;

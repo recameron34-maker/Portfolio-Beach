@@ -17,7 +17,8 @@ import {
   StatTile,
   Subhead,
 } from '../../components/ui.js';
-import { formatDate, formatMoneyM, formatPerShare, moneyLabel } from '../../lib/format.js';
+import { useAmounts } from '../../lib/amounts.js';
+import { formatDate, formatPerShare } from '../../lib/format.js';
 import { balanceTiles } from '../../lib/tiles.js';
 import { useActionLog } from '../../lib/workflow.js';
 import { asTyped, readTyped } from '../book/form-values.js';
@@ -174,13 +175,14 @@ function SaleFigures({
   classes: Classes;
   busy: boolean;
 }): ReactNode {
+  const { money, words, cell } = useAmounts();
   const { sale } = answer;
   const waterfall = sale.waterfall;
   if (waterfall === null) return null;
   const rows = saleRows(answer, classes);
   const multiple = multipleOf(sale);
-  const value = formatMoneyM(sale.value);
-  const ours = formatMoneyM(waterfall.ourPayout);
+  const value = money(sale.value);
+  const ours = money(waterfall.ourPayout);
   const unknown =
     waterfall.oursReason === null
       ? undefined
@@ -203,13 +205,13 @@ function SaleFigures({
         />
         <StatTile
           label="We paid"
-          value={formatMoneyM(sale.cost)}
+          value={money(sale.cost)}
           hint={sale.cost === null ? NOT_PAID : 'For what we hold'}
         />
         <StatTile label="Multiple" value={multiple.value} hint={multiple.hint} />
         <StatTile
           label="A share of common is paid"
-          value={formatPerShare(waterfall.price)}
+          value={words(formatPerShare(waterfall.price))}
           hint={
             answer.stack.some(({ role }) => role === 'claim')
               ? 'Once the claims ahead of it are met'
@@ -217,7 +219,7 @@ function SaleFigures({
           }
         />
       </div>
-      <TableWrap label={name} file={saleFile(answer, classes)}>
+      <TableWrap label={name} file={saleFile(answer, classes, words)}>
         <table className="pb-table pb-deal-totals" aria-label={name}>
           <thead>
             <tr>
@@ -236,11 +238,11 @@ function SaleFigures({
                   {row.name}
                   {row.note === undefined ? null : <span className="pb-cell-sub">{row.note}</span>}
                 </th>
-                <ReasonCell text={row.payout} />
-                <ReasonCell text={row.ours} why={unknown} />
-                <ReasonCell text={row.first} />
-                <ReasonCell text={row.rest} />
-                <ReasonCell {...row.each} />
+                <ReasonCell text={words(row.payout)} />
+                <ReasonCell text={words(row.ours)} why={unknown} />
+                <ReasonCell text={words(row.first)} />
+                <ReasonCell text={words(row.rest)} />
+                <ReasonCell {...cell(row.each)} />
               </tr>
             ))}
           </tbody>
@@ -260,7 +262,9 @@ function SaleFigures({
 
 /** What we receive at every equity value: the line, and the values at which it bends. */
 function Payoff({ answer, classes }: { answer: CapitalStructure; classes: Classes }): ReactNode {
+  const { money, label, words, axis, unit } = useAmounts();
   const line = payoffLine(answer);
+  const x = axis(line?.x ?? []);
   const rows = changeRows(answer, classes);
   const { ourPayout = null } = answer.sale.waterfall ?? {};
   const name = 'Where the split changes';
@@ -273,18 +277,18 @@ function Payoff({ answer, classes }: { answer: CapitalStructure; classes: Classe
       {line === null || line.values.every((value) => value === null) ? null : (
         <LineChart
           title="What we receive at each equity value"
-          subtitle="In dollars, against the equity value of the company"
-          x={line.x}
+          subtitle={`In ${unit}, against the equity value of the company`}
+          x={x}
           xLabel="Equity value"
           at={line.at}
           series={[{ name: 'What we receive', values: line.values }]}
           kind="money"
-          format={moneyLabel}
-          summary={`What we receive from an equity value of ${line.x[0] ?? ''} to ${line.x[line.x.length - 1] ?? ''}. ${bends}`}
+          format={label}
+          summary={`What we receive from an equity value of ${words(line.x[0] ?? '')} to ${words(line.x[line.x.length - 1] ?? '')}. ${bends}`}
           marked={
             line.sale === null
               ? undefined
-              : { index: line.sale, label: `${formatMoneyM(ourPayout)} in this sale` }
+              : { index: line.sale, label: `${money(ourPayout)} in this sale` }
           }
           testId="sale-payoff"
         />
@@ -294,7 +298,7 @@ function Payoff({ answer, classes }: { answer: CapitalStructure; classes: Classe
       ) : (
         <>
           <Subhead>{name}</Subhead>
-          <TableWrap label={name} file={changesFile(answer, classes)}>
+          <TableWrap label={name} file={changesFile(answer, classes, words)}>
             <table className="pb-table pb-sec-changes-table" aria-label={name}>
               <thead>
                 <tr>
@@ -308,9 +312,9 @@ function Payoff({ answer, classes }: { answer: CapitalStructure; classes: Classe
               <tbody>
                 {rows.map((row) => (
                   <tr key={`${row.value} ${row.words}`}>
-                    <th scope="row">{row.value}</th>
-                    <td>{row.words}</td>
-                    <ReasonCell text={row.ours} />
+                    <th scope="row">{words(row.value)}</th>
+                    <td>{words(row.words)}</td>
+                    <ReasonCell text={words(row.ours)} />
                   </tr>
                 ))}
               </tbody>
@@ -342,6 +346,7 @@ export function SaleCard({
   /** Whether the person signed in may say that the classes on record are all there are. */
   maySay: boolean;
 }): ReactNode {
+  const { sign, words } = useAmounts();
   const log = useActionLog();
   const [asked, setAsked] = useState<SaleAsked>({});
   const [value, setValue] = useState<string | null>(null);
@@ -385,7 +390,7 @@ export function SaleCard({
         <Input
           value={value ?? asTyped(AMOUNT, answer?.sale.value ?? null)}
           onChange={(_e, data) => setValue(data.value)}
-          contentBefore="$"
+          contentBefore={sign}
           inputMode="decimal"
           autoComplete="off"
         />
@@ -404,7 +409,8 @@ export function SaleCard({
       </Button>
     </form>
   );
-  const start = answer === undefined ? null : startWords(answer);
+  const from = answer === undefined ? null : startWords(answer);
+  const start = from === null ? null : words(from);
   const body = ((): ReactNode => {
     if (sale.isPending) return <RowsSkeleton rows={4} label="Working out what a sale brings" />;
     if (answer === undefined)
@@ -448,9 +454,9 @@ export function SaleCard({
         ) : null}
         {form}
         {start === null ? null : <p className="pb-meta pb-sec-start">{start}</p>}
-        {[...doubts, ...notBegunWords(answer.notBegun, classes, answer.asOf)].map((words) => (
-          <Notice key={words} tone="watch">
-            {words}
+        {[...doubts, ...notBegunWords(answer.notBegun, classes, answer.asOf)].map((text) => (
+          <Notice key={text} tone="watch">
+            {words(text)}
           </Notice>
         ))}
         <SaleFigures answer={answer} classes={classes} busy={sale.isPlaceholderData} />

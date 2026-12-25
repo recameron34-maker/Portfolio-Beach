@@ -27,7 +27,8 @@ import { describeActionError } from '../../app/mutations.js';
 import { taxonomyQuery } from '../../app/queries.js';
 import { plainWords } from '../../components/plain-words.js';
 import { CommandButtons, ReasonDialog } from '../../components/WorkflowActions.js';
-import { formatMoneyM, formatWholeDollars, labelOf, plural } from '../../lib/format.js';
+import { useAmounts } from '../../lib/amounts.js';
+import { formatWholeDollars, labelOf, plural } from '../../lib/format.js';
 import { commandLabel, commandOptions, humanizeState } from '../../lib/states.js';
 import type { CommandOption } from '../../lib/states.js';
 import { resultSuffix } from '../../lib/workflow.js';
@@ -141,6 +142,7 @@ function ClosingDialog({
   onCancel: () => void;
   onSubmit: (closeDate: string, commitmentAmount: string) => void;
 }): ReactNode {
+  const { money, unit, words } = useAmounts();
   const [closeDate, setCloseDate] = useState('');
   const approved = approvedAmount(detail);
   const [commitment, setCommitment] = useState(approved ?? detail.targetCommitment ?? '');
@@ -195,7 +197,7 @@ function ClosingDialog({
                 <Input type="date" value={closeDate} onChange={(_e, d) => setCloseDate(d.value)} />
               </FluentField>
               <FluentField
-                label="Commitment (dollars)"
+                label={`Commitment (${unit})`}
                 required
                 {...(touched && !isPositiveAmount(amount)
                   ? {
@@ -205,12 +207,12 @@ function ClosingDialog({
                     }
                   : {
                       hint: isPositiveAmount(amount)
-                        ? `Reads as ${formatMoneyM(amount)}. Allocations must tie to it before the deal closes.`
+                        ? `Reads as ${money(amount)}. Allocations must tie to it before the deal closes.`
                         : 'Digits with an optional decimal point, for example 15000000.00.',
                       ...(isMore
                         ? {
                             validationState: 'warning' as const,
-                            validationMessage: `More than the committee approved, which is ${formatWholeDollars(approved)}.`,
+                            validationMessage: `More than the committee approved, which is ${words(formatWholeDollars(approved))}.`,
                           }
                         : {}),
                     })}

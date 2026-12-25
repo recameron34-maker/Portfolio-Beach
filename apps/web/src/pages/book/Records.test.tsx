@@ -2,9 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { onlineManager } from '@tanstack/react-query';
-import { EVERYTHING } from '@pb/contracts';
+import { EVERYTHING, isRelationKind } from '@pb/contracts';
 import type { Principal } from '@pb/contracts';
-import { BOOK_KIND_SPECS } from '@pb/validation';
+import { BOOK_KIND_ORDER, BOOK_KIND_SPECS } from '@pb/validation';
 import { ABOUT_SHEET } from '@pb/report-engine';
 import { readWorkbook } from '@pb/xlsx';
 import { nodeInflateRaw } from '@pb/xlsx/node';
@@ -12,11 +12,13 @@ import { setCredential } from '../../app/session.js';
 import type * as Download from '../../lib/download.js';
 import { mockBookApi } from '../../test/book-api.js';
 import type { BookApi } from '../../test/book-api.js';
-import { EXPORT_MADE } from '../../test/downloads.js';
+import { EXPORT_MADE, shownTable } from '../../test/downloads.js';
 import { sentPosts, sentRequests } from '../../test/fixtures-valuations.js';
 import { renderWithQuery } from '../../test/render.js';
+import { differences, readTableFile } from '../../test/same-table.js';
 import { kindsRead } from './book.js';
 import { RecordsPage } from './Records.js';
+import { RECORD_GROUPS } from './record-groups.js';
 
 vi.mock('@tanstack/react-router', async () =>
   (await import('../../test/router-mock.js')).routerMock(),
@@ -65,14 +67,47 @@ afterEach(() => {
 });
 
 describe('Records', () => {
+  it('has every kind in one group, and each group in the order of its records', () => {
+    const grouped = RECORD_GROUPS.flatMap(({ kinds }) => kinds);
+    expect([...grouped].sort()).toEqual([...BOOK_KIND_ORDER].sort());
+  });
+
+  it('folds away the kinds nothing is on record of, and keeps the way to add one', async () => {
+    const api = show();
+    const more = await screen.findByTestId('folded');
+    expect(more).not.toHaveAttribute('open');
+    const none = KINDS.filter((kind) => api.records(kind).length === 0);
+    expect(none.length).toBeGreaterThan(2);
+    expect(more.querySelector('summary')).toHaveTextContent('Nothing on record yet');
+    const table = within(more).getByRole('table', { name: 'Nothing on record yet', hidden: true });
+    const names = [...table.querySelectorAll('a')].map((link) => link.textContent);
+    expect([...names].sort()).toEqual(none.map(plural).sort());
+    expect(
+      within(table).getAllByRole('button', { name: /^Add /, hidden: true }).length,
+    ).toBeGreaterThan(0);
+    // The groups above have only what there is something of.
+    const above = screen.getByRole('table', { name: 'Kinds of record' });
+    expect(within(above).queryByRole('link', { name: plural(none[0] ?? 'vehicle') })).toBeNull();
+  });
+
   it('lists every kind with what it is, how many are on record, and the way in', async () => {
     const api = show();
     const table = await screen.findByRole('table', { name: 'Kinds of record' });
+    const there = KINDS.filter((kind) => api.records(kind).length > 0);
+    const groups = RECORD_GROUPS.map(({ name, kinds }) => ({
+      name,
+      kinds: kinds.filter((kind) => there.includes(kind)),
+    })).filter(({ kinds }) => kinds.length > 0);
+    await waitFor(() =>
+      expect(
+        within(table)
+          .getAllByRole('link')
+          .map((link) => link.textContent),
+      ).toEqual(groups.flatMap(({ kinds }) => kinds.map(plural))),
+    );
     expect(
-      within(table)
-        .getAllByRole('link')
-        .map((link) => link.textContent),
-    ).toEqual(KINDS.map(plural));
+      [...table.querySelectorAll('th[scope="rowgroup"]')].map((head) => head.textContent),
+    ).toEqual(groups.map(({ name }) => name));
     expect(screen.getByRole('link', { name: 'Holdings' })).toHaveAttribute(
       'href',
       '/data/records/holding',
@@ -84,6 +119,15 @@ describe('Records', () => {
       );
     expect(api.records('cash_flow').length).toBeGreaterThan(10);
     expect(screen.queryByText(/Nothing is on record yet/)).toBeNull();
+  });
+
+  it('takes away the table as it stands there: its groups in order, and no kind that is folded', async () => {
+    show();
+    await screen.findByTestId('folded');
+    await userEvent.click(screen.getByRole('button', { name: 'Download: Kinds of record' }));
+    await waitFor(() => expect(downloads).toHaveLength(1));
+    const file = await readTableFile(downloads[0]?.bytes ?? new Uint8Array());
+    expect(differences(shownTable('Kinds of record'), file)).toEqual([]);
   });
 
   it('counts a book of any length with one request, and reads none of its records', async () => {
@@ -180,7 +224,11 @@ describe('Download everything as Excel', () => {
     } = await readWorkbook(file?.bytes ?? new Uint8Array(), { inflateRaw: nodeInflateRaw });
     // A line over the headings, the headings, then a row for each record.
     expect(sheets.map(({ name, rows }) => [name, rows.length - 2])).toEqual(
-      KINDS.map((kind) => [plural(kind), api.records(kind).length]),
+      // What investor relations keeps has one where something of it is on record.
+      KINDS.filter((kind) => !isRelationKind(kind) || api.records(kind).length > 0).map((kind) => [
+        plural(kind),
+        api.records(kind).length,
+      ]),
     );
     const all = KINDS.reduce((sum, kind) => sum + api.records(kind).length, 0);
     // In front of them, what the file is, as the trail was told before it was made.

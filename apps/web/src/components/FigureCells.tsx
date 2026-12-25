@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import type { InvestmentSummary, PooledMetrics } from '@pb/contracts';
-import { formatDate, formatMoic, formatMoneyM, irrDisplay } from '../lib/format.js';
+import { useAmounts } from '../lib/amounts.js';
+import { formatDate, formatMoic, irrDisplay } from '../lib/format.js';
 import { entryDay, NO_INVESTMENT_DATE } from '../lib/value-words.js';
 import type { openReasons } from '../lib/value-words.js';
 import { ReasonCell } from './ui.js';
@@ -39,13 +40,12 @@ export function FigureCells({
   why: ReturnType<typeof openReasons>;
   distributions?: boolean;
 }): ReactNode {
+  const { money } = useAmounts();
   return (
     <>
-      <ReasonCell text={formatMoneyM(of.invested)} why={why.invested} />
-      {distributions ? (
-        <ReasonCell text={formatMoneyM(of.distributions)} why={why.distributions} />
-      ) : null}
-      <ReasonCell text={formatMoneyM(of.nav)} why={why.nav} />
+      <ReasonCell text={money(of.invested)} why={why.invested} />
+      {distributions ? <ReasonCell text={money(of.distributions)} why={why.distributions} /> : null}
+      <ReasonCell text={money(of.nav)} why={why.nav} />
       <ReasonCell text={formatMoic(of.grossMoic)} why={why.grossMoic} />
       <ReasonCell text={irrDisplay(of)} why={why.grossIrr} />
     </>

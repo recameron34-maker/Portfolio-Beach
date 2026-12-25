@@ -690,7 +690,7 @@ describe('a manager who comes back', () => {
   it('names who gave the last answer: who passed the fund, not who wrote down what the committee had said', async () => {
     const list = async (): Promise<ComingBackList['items']> =>
       comingBackList.parse(await get('viewer.one', '/api/v1/deals/coming-back')).items;
-    const { fund, sponsor } = (await list()).find((i) => i.ourCommitment !== null)!;
+    const { fund, sponsor } = (await list()).find((i) => i.ourCommitments.length > 0)!;
     const { id } = await create({
       sponsorId: sponsor.id,
       sponsorFundId: fund.id,

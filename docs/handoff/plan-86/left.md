@@ -35,7 +35,6 @@ Read before it went live, by somebody who built none of it (decision 0041 D31, p
 - A shared view is kept from naming what stands behind a wall. It is not kept from naming a client, and a colleague who may not see that client reads the name.
 - A view that somebody shared stays when they leave the team, and nobody else can rename or remove it. Whoever keeps views could be let remove it then, as a small team covers for each other with tasks (D32).
 - An event on the audit trail tells what changed to whoever may open the record it is about. Where the change itself names another record (the position a notice stood on before, the manager a record had before), that name is told as well, also when the other one stands behind a wall by now.
-- The day an amount in another currency can get on record, these need its currency beside it: the sheets Positions, Sponsor figures, Client figures, Commitment figures, NAV by quarter and Flows with totals of "Everything", and the board of the pipeline.
 - An empty book takes back all of "Everything" but what is decided in a book: a deal at Approved or Closing, and a second base case until the first is confirmed. Each such row waits and says why. The words over the sheets Vehicle figures and Sponsor figures, when they are given to the file reader, speak of a column for each vehicle, which they do not have; nothing of them is read (part: the file reader).
 - My work and the schedule keep no views, and My work cannot be downloaded. Notes, next steps, tasks, what the team puts on the schedule itself, documents and the steps of a deal (diligence, shares, closing) have no sheet in "Everything", and the card that offers it says so.
 - A document is searched by its title, its file name and the first 2,000 characters of its text, and the page says so. One that was filed before this does not say on which page the word stands.
@@ -43,3 +42,12 @@ Read before it went live, by somebody who built none of it (decision 0041 D31, p
 - The page Decisions draws the 200 newest of what a search finds and says so. Its file has every one. The page of trade tickets names a notice only while it is among the first 200 of the list of notices, and its file names each.
 - In the private portal every download is a saved version, so that the trail of it is kept. A colleague who has the portal open reads the whole book again for it, some seconds with a large one, and sees nothing new. A version that holds only downloads could wait there until one comes that changes something. The store keeps the last fifty versions, and the last of each hour for a week.
 - A workbook is not compressed: "Everything" with 14,000 rows is 9 MB, and 3 MB as files of comma-separated values.
+
+## What investor relations keeps of its clients
+
+Read before it went live, by an AI agent that built none of it (decision 0041 D40).
+
+- A client whose own row is turned down is opened all the same by another row of the file that names it, a request or a meeting. It is so for every kind of record: the page lists the names that would be opened, and whoever approves sees them there.
+- "Annually", "every quarter", "Closed" or "Done" are asked about once for a file and not taken by themselves: the lists of the workbook have other words.
+- The days of the clients do not stand on the team schedule, and a next step nobody closes leaves the list of what is due after thirty days.
+- A person with the investor relations role and no other cannot open the lists of records in the full app. In the private portal an editor can.

@@ -270,7 +270,7 @@ describe('words under a row of dates', () => {
     'Trial Birch Holdings | 8000000 | 3000000 | 8500000 | 3300000',
   ];
 
-  it('are a column for each vehicle, and no figure of one is read as one of the company', () => {
+  it('are a column for each vehicle at each date, and each figure is of its vehicle and day', () => {
     for (const dates of [
       '30 Jun 2026 | | 30 Sep 2026 | ',
       '30 Jun 2026 | 30 Jun 2026 | 30 Sep 2026 | 30 Sep 2026',
@@ -283,11 +283,21 @@ describe('words under a row of dates', () => {
           ...ROWS,
         ),
       );
-      expect(reading.rows, dates).toEqual([]);
-      expect(saidLines(sheetOf(reading)), dates).toEqual([
-        `warning: It has columns for each vehicle (B "${I}" and C "${II}"), and is not read yet: this portal takes one row for each investment in a vehicle. Give each vehicle its own rows, with a column that names the vehicle.`,
+      expect(new Set(reading.rows.map(({ kind }) => kind)), dates).toEqual(new Set(['mark']));
+      expect(lines(reading, 'vehicle', 'company', 'asOf', 'value'), dates).toEqual([
+        `${I} Trial Cedar Holdings 2026-06-30 10500000.00`,
+        `${I} Trial Cedar Holdings 2026-09-30 11000000.00`,
+        `${I} Trial Birch Holdings 2026-06-30 8000000.00`,
+        `${I} Trial Birch Holdings 2026-09-30 8500000.00`,
+        `${II} Trial Cedar Holdings 2026-06-30 4200000.00`,
+        `${II} Trial Cedar Holdings 2026-09-30 4500000.00`,
+        `${II} Trial Birch Holdings 2026-06-30 3000000.00`,
+        `${II} Trial Birch Holdings 2026-09-30 3300000.00`,
       ]);
     }
+  });
+
+  it('are no figure of the company where each vehicle has a day of its own', () => {
     const once = readSheets(
       sheet(
         'FMV | 30 Jun 2026 | 30 Sep 2026',
@@ -459,10 +469,10 @@ describe('the same figures again under another name', () => {
     );
     for (const merged of [[], ['B2:C2', 'D2:E2']]) {
       const reading = readSheets({ ...drawn, merged });
-      expect(reading.rows).toEqual([]);
-      expect(sheetOf(reading)).toMatchObject({ use: false, kind: null, confidence: 'sure' });
-      expect(saidLines(sheetOf(reading))).toEqual([
-        'warning: It has columns for each vehicle (B "Sample Beach Co-Invest I" and D "Sample Beach Co-Invest II"), and is not read yet: this portal takes one row for each investment in a vehicle. Give each vehicle its own rows, with a column that names the vehicle.',
+      expect(sheetOf(reading)).toMatchObject({ use: true, kind: 'holding' });
+      expect(lines(reading, 'vehicle', 'company', 'asOf', 'cost', 'value')).toEqual([
+        'Sample Beach Co-Invest I Trial Cedar Holdings 2026-09-30 9000000.00 11000000.00',
+        'Sample Beach Co-Invest II Trial Cedar Holdings 2026-09-30 2000000.00 2500000.00',
       ]);
     }
   });
@@ -482,11 +492,14 @@ describe('the same figures again under another name', () => {
       ),
       vehicles,
     ]);
-    expect(reading.rows.filter(({ kind }) => kind !== 'vehicle')).toEqual([]);
-    expect(sheetOf(reading, 'Data').findings[0]).toMatchObject({
-      code: 'by_party',
-      severity: 'warning',
-    });
+    const rows = reading.rows.filter(({ kind }) => kind !== 'vehicle');
+    expect(new Set(rows.map(({ kind }) => kind))).toEqual(new Set(['holding']));
+    expect(lines({ ...reading, rows }, 'vehicle', 'asOf', 'cost', 'value')).toEqual([
+      'SB One 2026-06-30 9000.00 11000.00',
+      'SB One 2026-09-30 9100.00 12000.00',
+      'SB Two 2026-06-30 2000.00 2500.00',
+      'SB Two 2026-09-30 2100.00 2600.00',
+    ]);
   });
 
   it('are not read where nothing says what the name is of', () => {

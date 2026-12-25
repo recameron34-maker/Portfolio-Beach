@@ -7,9 +7,10 @@ import { Badge, NumCell } from '../../components/ui.js';
 import { formatDate, formatMoneyMIn, labelOf, MISSING, plural } from '../../lib/format.js';
 import type { TableFile } from '../../lib/table-file.js';
 import { answerTone, clientWords, followUpWords, passWords } from './deal-words.js';
+import { SumsCell } from './SumsCell.js';
 
-/** The sums of each currency that has one, one under the other, and how many deals they are short of. */
-function Sums({
+/** What was asked for or received, and how many deals it is short of. */
+const Sums = ({
   amounts,
   of,
   short = 0,
@@ -17,23 +18,13 @@ function Sums({
   amounts: OfferSummary['amounts'];
   of: 'asked' | 'received';
   short?: number;
-}): ReactNode {
-  const said = amounts.flatMap((a) => (a[of] === null ? [] : [formatMoneyMIn(a[of], a.currency)]));
-  return said.length === 0 ? (
-    <td className="num is-missing">{MISSING}</td>
-  ) : (
-    <td className="num">
-      {said.map((text) => (
-        <span key={text} className="pb-pipe-sum">
-          {text}
-        </span>
-      ))}
-      {short === 0 ? null : (
-        <span className="pb-cell-sub">Without {plural(short, 'deal')} we took</span>
-      )}
-    </td>
-  );
-}
+}): ReactNode => (
+  <SumsCell sums={amounts.map((a) => ({ currency: a.currency, amount: a[of] }))}>
+    {short === 0 ? null : (
+      <span className="pb-cell-sub">Without {plural(short, 'deal')} we took</span>
+    )}
+  </SumsCell>
+);
 
 /** What each sponsor offered and what we answered, a row for each. */
 export function OffersBySponsor({

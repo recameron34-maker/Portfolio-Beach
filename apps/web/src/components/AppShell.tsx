@@ -1,6 +1,6 @@
 import { lazy, Suspense, useContext, useState } from 'react';
 import type { MouseEvent, ReactNode } from 'react';
-import { Link, Outlet, useNavigate } from '@tanstack/react-router';
+import { Link, Outlet, useLocation, useNavigate } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Button,
@@ -31,7 +31,9 @@ import {
   Handshake16Regular,
   History16Regular,
   Home16Regular,
+  MoreHorizontal16Regular,
   Navigation20Regular,
+  People16Regular,
   PuzzlePiece16Regular,
   QuestionCircle16Regular,
   Scales16Regular,
@@ -54,9 +56,10 @@ import type { NavLink } from '../lib/role-focus.js';
 import { RoleFocusContext } from '../lib/role-focus-context.js';
 import { userLabel } from '../lib/roles.js';
 import { DeskContext } from '../private/desk-context.js';
-import { GUIDE_LINK, PRIVATE_LINKS, TEAM_LINK } from '../private/nav.js';
+import { GUIDE_LINK, PORTAL_LINKS, RELATIONS_LINK, TEAM_LINK } from '../private/nav.js';
 import { DrawerSlide, useReducedMotion } from './motion.js';
 import { SearchBox } from './SearchBox.js';
+import { TextSize } from './TextSize.js';
 import { byRole, initialsOf, roleWords } from './people.js';
 import { PageSkeleton } from './ui.js';
 import { Wordmark } from './Wordmark.js';
@@ -101,6 +104,7 @@ const NAV_ICONS: Record<string, ReactNode> = {
   '/data/weekly': <CalendarWorkWeek16Regular />,
   '/data/lookthrough': <Eye16Regular />,
   '/data/exceptions': <Warning16Regular />,
+  [RELATIONS_LINK.to]: <People16Regular />,
   [GUIDE_LINK.to]: <QuestionCircle16Regular />,
   [TEAM_LINK.to]: <History16Regular />,
 };
@@ -155,6 +159,48 @@ function NavGroup({
         <NavItem key={link.to} link={link} onNavigate={onNavigate} />
       ))}
     </div>
+  );
+}
+
+/**
+ * What is opened now and then, behind one line. It is open while the person is on one of its
+ * pages, so the menu shows where they are, and folds again once they go elsewhere.
+ */
+function SeldomGroup({
+  links,
+  onNavigate,
+}: {
+  links: readonly NavLink[];
+  onNavigate?: (() => void) | undefined;
+}): ReactNode {
+  const { pathname } = useLocation();
+  const isHere = links.some(({ to, href }) => [to, href].some((path) => pathname.startsWith(path)));
+  /** What the person did with it since they came here; null while they left it alone. */
+  const [pressed, setPressed] = useState<boolean | null>(null);
+  const [wasHere, setWasHere] = useState(isHere);
+  if (isHere !== wasHere) {
+    setWasHere(isHere);
+    setPressed(null);
+  }
+  const isOpen = pressed ?? isHere;
+  return (
+    <details className="pb-nav-group pb-nav-seldom" data-testid="nav-seldom" open={isOpen}>
+      <summary
+        className="pb-nav-item"
+        onClick={(event) => {
+          event.preventDefault();
+          setPressed(!isOpen);
+        }}
+      >
+        <span className="pb-nav-icon" aria-hidden="true">
+          <MoreHorizontal16Regular />
+        </span>
+        <span>More</span>
+      </summary>
+      {links.map((link) => (
+        <NavItem key={link.to} link={link} onNavigate={onNavigate} />
+      ))}
+    </details>
   );
 }
 
@@ -294,17 +340,23 @@ export function AppShell(): ReactNode {
   }
   const navigation = (onNavigate?: () => void): ReactNode => (
     <nav className="pb-nav" aria-label="Main">
-      <NavGroup id="pb-nav-focus" label={nav.area} links={nav.focus} onNavigate={onNavigate} />
+      <NavGroup
+        id="pb-nav-focus"
+        label={nav.area}
+        links={PRIVATE === null ? nav.focus : [...nav.focus, RELATIONS_LINK]}
+        onNavigate={onNavigate}
+      />
       <NavGroup id="pb-nav-more" label="More" links={nav.more} onNavigate={onNavigate} />
       <NavGroup id="pb-nav-data" label="Data" links={nav.data} onNavigate={onNavigate} />
       {PRIVATE === null ? null : (
         <NavGroup
           id="pb-nav-private"
           label="Private portal"
-          links={PRIVATE_LINKS}
+          links={PORTAL_LINKS}
           onNavigate={onNavigate}
         />
       )}
+      {nav.seldom.length === 0 ? null : <SeldomGroup links={nav.seldom} onNavigate={onNavigate} />}
     </nav>
   );
   return (
@@ -352,6 +404,7 @@ export function AppShell(): ReactNode {
         {me.data === undefined ? null : (
           <SearchBox key={me.data.userId} roles={me.data.roles} narrow={narrow} />
         )}
+        {narrow ? null : <TextSize />}
         {/* The name is read again when the owner changes seats: the button that was pressed stays. */}
         {me.data !== undefined || PRIVATE !== null ? (
           <>
@@ -436,6 +489,7 @@ export function AppShell(): ReactNode {
               </Suspense>
             )}
             {navigation(closeDrawer)}
+            <TextSize />
             {me.data !== undefined || PRIVATE !== null ? (
               <div className="pb-drawer-identity">
                 {me.data === undefined ? null : (

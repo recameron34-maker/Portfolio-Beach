@@ -1,4 +1,4 @@
--- 0102 Deals from the first word to the decision, and what we learn from them (docs/03 section 2b,
+-- 0108 Deals from the first word to the decision, and what we learn from them (docs/03 section 2b,
 -- docs/04 M5, M7, M8 and M22, docs/05 SEC-2.1, SEC-5.1 to SEC-5.6, SEC-9.1 and SEC-9.2, docs/18
 -- sections 4 and 12, decision 0041 D33; the background check follows decision 0040 D6 to D10).
 -- What a deal needs next and what is offered, the answer of a deal that was finished before it
@@ -15,6 +15,8 @@
 -- ends in "offset 0", for the reason migration 0096 gives: without it the planner works out two
 -- plans for it, and two for each question of the rule behind it. What is asked of a write is asked
 -- of one row, through the functions that ask it of one.
+-- A restricted name comes with a file or a form, so it can be taken back with it (0092); the fund a
+-- deal comes after and the person a background check is on follow when two records are joined (0095).
 -- Rollback note: drop the policy restricted_names on stg.intake_row; drop the columns added to
 -- deal.opportunity, deal.diligence_task, deal.ic_decision, deal.closing_item and
 -- core.sponsor_fund with their checks, and give deal.opportunity its two checks of migration 0013
@@ -229,7 +231,10 @@ create unique index background_check_one_open
   where state = 'Open';
 
 alter table deal.diligence_task
-  add column background_check_id uuid unique references deal.background_check (id);
+  add column background_check_id uuid references deal.background_check (id);
+-- One task waits for a check, among those in the book (migration 0092).
+create unique index diligence_task_background_check_key
+  on deal.diligence_task (background_check_id) where taken_out_by is null;
 
 ----------------------------------------------------------------------------------------------
 -- deal.paper_part and deal.paper: the papers of a deal. A part is what a person writes where the
@@ -424,7 +429,9 @@ begin
     execute format('create trigger no_update before update on %s for each row execute function pb.reject_mutation()', t);
   end loop;
 end $$;
-grant update on core.restricted_name, deal.background_check, deal.paper_part, deal.split to pb_app;
+grant update on core.restricted_name, deal.paper_part, deal.split to pb_app;
+-- Whom a check is on and for which deal stands from the first day: only its answer comes later.
+grant update (state, made_by, made_on, outcome, reviewed_by) on deal.background_check to pb_app;
 
 -- The history of a register is no wider than the register, and that of a deal's child follows it.
 call audit.add_history('core.restricted_name');
@@ -558,3 +565,12 @@ create policy read_visible on deal.closing_confirmation for select to pb_app
 create policy confirm_it on deal.closing_confirmation for insert to pb_app
   with check (pb.has_any_role(array['operations', 'approver', 'service'])
     and confirmed_by = pb.current_user_id() and pb.closing_visible(closing_id));
+
+----------------------------------------------------------------------------------------------
+-- Taking back and joining (decision 0041 D39, docs/18 section 28): the one table here that an
+-- approval of the book writes, and the two links here to a record that can be joined with another.
+-- What a look for a conflict had before it stays as it was written, whatever is joined since.
+----------------------------------------------------------------------------------------------
+call pb.may_be_taken_out('core.restricted_name');
+call pb.may_be_moved('deal.opportunity', 'previous_fund_id');
+call pb.may_be_moved('deal.background_check', 'contact_id');

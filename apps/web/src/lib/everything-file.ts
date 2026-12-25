@@ -1,4 +1,4 @@
-import { EVERYTHING } from '@pb/contracts';
+import { CURRENCY_COLUMN, EVERYTHING, KEPT_IN_COLUMN } from '@pb/contracts';
 import type { Everything, EverythingCommand } from '@pb/contracts';
 import { ABOUT_SHEET, aboutSheet, rowsSheet } from '@pb/report-engine';
 import type { FileFacts } from '@pb/report-engine';
@@ -14,6 +14,7 @@ import { plural } from './format.js';
 
 const WHAT = `Every record that the person who made this file may see, and what the portal works out from it. ${EVERYTHING.without} Its sheets and columns keep their names and places from one file to the next, so a model that finds its figures by them keeps working when the next file takes the place of this one. Find a row by its key: rows move as records come and go.`;
 const NOT_READ = 'Not for the role of the person who made this file: the headings, and no rows.';
+const OTHER_CURRENCIES = `The column ${CURRENCY_COLUMN} says what the amounts of a row are in: a vehicle has its figures in its own currency, and a record keeps the one it was given in. Beside the column ${KEPT_IN_COLUMN}, what is kept in another currency was converted at the exchange rates on record.`;
 const AS_VALUES =
   'UTF-8, with the names of the columns in the first line of each file. Days are written 2026-09-30, percentages as a share of one (0.125 is 12.5%) and amounts in full. A text that begins with =, +, - or @ has an apostrophe before it, so that no spreadsheet takes it for a formula.';
 
@@ -32,6 +33,7 @@ const factsOf = (
   reason,
   more: [
     ['Version of the names', String(version)],
+    ['Other currencies', OTHER_CURRENCIES],
     ...(format === 'csv' ? [['How it is written', AS_VALUES] as const] : []),
     ...sheets.map(
       ({ name, says, isRead, lines }) =>

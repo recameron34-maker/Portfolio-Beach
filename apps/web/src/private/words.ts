@@ -49,7 +49,8 @@ export function dayOf(at: number): string {
 export function sizeOf(bytes: number): string {
   if (bytes < 1024 * 1024)
     return `${String(bytes === 0 ? 0 : Math.max(1, Math.round(bytes / 1024)))} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  const isLarge = bytes >= 1024 ** 3;
+  return `${(bytes / 1024 ** (isLarge ? 3 : 2)).toFixed(1)} ${isLarge ? 'GB' : 'MB'}`;
 }
 
 export function versionLine(book: SavedBook | null): string {
@@ -72,13 +73,14 @@ export function saveSign(view: DeskView): SaveSign {
   const { trouble } = view;
   if (trouble !== null)
     switch (trouble.kind) {
-      case 'unreachable':
+      case 'unreachable': {
+        const words = trouble.isSave ? 'Not saved yet' : 'Not connected';
         return {
           tone: 'watch',
-          words:
-            view.unsaved === 0 ? 'Not connected' : `Not connected, ${String(view.unsaved)} waiting`,
-          detail: `The private store does not answer. Keep this tab open: saving is tried again by itself.${waiting}`,
+          words: view.unsaved === 0 ? words : `${words}, ${String(view.unsaved)} waiting`,
+          detail: `${trouble.why} Keep this tab open: saving is tried again by itself.${waiting}`,
         };
+      }
       case 'refused':
         return {
           tone: 'bad',
@@ -100,14 +102,36 @@ export function saveSign(view: DeskView): SaveSign {
   if (view.saving || view.unsaved > 0)
     return {
       tone: 'neutral',
-      words: 'Saving',
-      detail: `${plural(view.unsaved, 'change')} on the way to the private store.`,
+      words: view.slow ? 'Still saving' : 'Saving',
+      detail: `${plural(view.unsaved, 'change')} on the way to the private store.${view.slow ? ' It takes longer than usual. Keep this tab open.' : ''}`,
     };
   return {
     tone: view.book === null ? 'neutral' : 'good',
     words: view.book === null ? 'Nothing to save yet' : 'Saved',
     detail: versionLine(view.book),
   };
+}
+
+/**
+ * The same under what was just added, where a person looks to know whether the tab can be closed;
+ * null where there is nothing to say of it.
+ */
+export function savedLine(view: DeskView): { isSaved: boolean; words: string } | null {
+  const { book, unsaved, saving, slow, trouble } = view;
+  if (view.seat.role === 'reader') return null;
+  if (unsaved > 0 && trouble !== null)
+    return {
+      isSaved: false,
+      words: 'Not saved yet. Keep this tab open: the sign at the top says why.',
+    };
+  if (saving || unsaved > 0)
+    return {
+      isSaved: false,
+      words: `${slow ? 'Still saving' : 'Saving'} to your private store. Keep this tab open until it says saved.`,
+    };
+  return book === null
+    ? null
+    : { isSaved: true, words: `Saved on ${momentOf(book.at)}. You can close this tab.` };
 }
 
 /** Why the page shows another version than a moment ago. `own` is the name of the reader. */

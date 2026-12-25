@@ -6,7 +6,7 @@ import userEvent from '@testing-library/user-event';
 import type { Principal } from '@pb/contracts';
 import { failing, mockApi, ok, problemFixture } from '../../test/api-mock.js';
 import type { MockResponse, MockRoutes } from '../../test/api-mock.js';
-import { downloadOf, exportRoute } from '../../test/downloads.js';
+import { downloadOf, exportRoute, shownTable } from '../../test/downloads.js';
 import {
   creditDetailFixture,
   creditPerformanceFixture,
@@ -24,6 +24,7 @@ import { rolePrincipal, sentRequests } from '../../test/fixtures-valuations.js';
 import { TablesOf } from '../../components/DownloadTable.js';
 import { MISSING } from '../../lib/format.js';
 import { renderWithQuery } from '../../test/render.js';
+import { differences } from '../../test/same-table.js';
 import { investmentValueCreationFixture } from '../analytics/value-creation.fixtures.js';
 import { PerformanceTab } from './PerformanceTab.js';
 import { readFixture, UW_PATH } from './underwriting.fixtures.js';
@@ -168,6 +169,43 @@ describe('performance tab, equity position', () => {
     expect(within(outlookCard()).getByTestId('outlook-form')).toBeInTheDocument();
     expect(screen.getByRole('status')).toBeEmptyDOMElement();
     expect(document.body.textContent).not.toContain(EM_DASH);
+  });
+
+  it('gives each quarter in the currency the company reported it in, and charts those of the latest one', async () => {
+    const perf = equityPerformanceFixture();
+    const [first, ...later] = perf.quarters;
+    if (first === undefined) throw new Error('the fixture has quarters');
+    // The company went over to euros after its first quarter.
+    const quarters = [first, ...later.map((q) => ({ ...q, currency: 'EUR' }))];
+    mockApi(
+      routes(['deal_team'], {
+        [DEAL_PATHS.performance]: ok({ ...perf, quarters }),
+        '/api/v1/exports': exportRoute,
+      }),
+    );
+    renderWithQuery(
+      <TablesOf id={DEAL_ID} name="INV-0001 Trial Cedar Holdings">
+        <PerformanceTab />
+      </TablesOf>,
+    );
+    const table = await screen.findByRole('table', { name: 'Quarterly financials' });
+    const [draft, latest, earlier] = bodyRows(table);
+    expect(draft).toHaveTextContent('EUR 14.1M');
+    expect(latest).toHaveTextContent('EUR 13.9M');
+    expect(latest!.textContent).not.toContain('$');
+    expect(earlier).toHaveTextContent('$13.6M');
+    // One line needs one currency: the quarter in dollars is left out of it, and that is said.
+    const chart = screen.getByTestId('deal-ltm-chart');
+    expect(chart).toHaveTextContent('Approved quarters reported in EUR');
+    expect(chart).toHaveTextContent(
+      /over 1 approved quarter: revenue from EUR 13\.9M to EUR 13\.9M/,
+    );
+    expect(chart.textContent).not.toContain('$');
+    // In the file no figure has its sign, so each quarter has its currency beside it.
+    const { file } = await downloadOf('Quarterly financials');
+    expect(differences(shownTable('Quarterly financials'), file)).toEqual([]);
+    const beside = file.headings.indexOf('Currency');
+    expect(file.rows.map((row) => row[beside]?.text)).toEqual(['EUR', 'EUR', 'USD', 'USD']);
   });
 
   it('names the figures of twelve months as that, on the page and in the file', async () => {

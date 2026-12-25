@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { docTypeCode, fileBase64, isoDate, pooledMetrics } from './schemas.js';
+import { docTypeCode, fileBase64, isoDate, otherPaper, pooledMetrics } from './schemas.js';
 
 /*
  * The book: the team's own records, taken in from the files they keep and from forms (decision
@@ -34,10 +34,38 @@ export const BOOK_KINDS = [
   'commitment_plan',
   'security',
   'security_right',
+  'exchange_rate',
+  'client_person',
+  'client_meeting',
+  'client_request',
+  'client_report',
+  'client_term',
+  'client_interest',
+  'client_date',
+  'client_answer',
   'restricted_name',
 ] as const;
 export const bookKind = z.enum(BOOK_KINDS);
 export type BookKind = z.infer<typeof bookKind>;
+
+/**
+ * What investor relations keeps about its clients (decision 0041, D40): who works there, what was
+ * said, asked, promised and agreed, and the answers the firm gives again and again. They come from
+ * the workbook of investor relations and from forms.
+ */
+export const RELATION_KINDS = [
+  'client_person',
+  'client_meeting',
+  'client_request',
+  'client_report',
+  'client_term',
+  'client_interest',
+  'client_date',
+  'client_answer',
+] as const satisfies readonly BookKind[];
+export type RelationKind = (typeof RELATION_KINDS)[number];
+export const isRelationKind = (kind: BookKind): kind is RelationKind =>
+  (RELATION_KINDS as readonly BookKind[]).includes(kind);
 
 /**
  * The kinds that one role alone records: a base case is the deal team's, from a file or a form as
@@ -110,6 +138,8 @@ export const bookNameChoice = z
     name: words(300),
     /** The record it means, or null when it is a new one. */
     recordId: uuid.nullable(),
+    /** The other name of the file that means the same; there is no record yet, so `recordId` is null. */
+    sameAs: words(300).optional(),
   })
   .strict();
 export type BookNameChoice = z.infer<typeof bookNameChoice>;
@@ -204,6 +234,12 @@ export const bookFinding = z.object({
   field: z.string().nullable(),
   /** The cell, as the spreadsheet names it ("F12"), when there is one. */
   cell: z.string().nullable(),
+  /** The other name of the file that this one is close to. */
+  otherName: z.string().optional(),
+  /** The row of the file that says something else, where the two cannot both be right. */
+  otherRow: z.object({ sheet: z.string(), row: z.number().int().min(1) }).optional(),
+  /** The question of the file whose answer settles it, by the field it is asked under. */
+  askedAs: z.string().optional(),
 });
 export type BookFinding = z.infer<typeof bookFinding>;
 
@@ -272,6 +308,12 @@ export const bookRow = z.object({
   changes: z.array(bookChange),
   findings: z.array(bookFinding),
   status: z.enum(['new', 'validated', 'flagged', 'approved', 'rejected', 'promoted']),
+  /** Of a row that was turned down: by whom, when and why (decision 0041 D39). */
+  decided: z
+    .object({ by: z.string().nullable(), at: z.string(), reason: z.string().nullable() })
+    .optional(),
+  /** It was in the book, and what it wrote was taken back. */
+  takenBack: z.boolean().optional(),
 });
 export type BookRow = z.infer<typeof bookRow>;
 
@@ -309,6 +351,20 @@ export const bookSheet = z.object({
       reason: z.string(),
       /** The rows it is about, when it is not about all of them. */
       rows: z.array(z.number().int()).optional(),
+      /** What it is asked about one by one: a row stands for each, and is left out of the answer for it. */
+      about: z
+        .array(
+          z.object({
+            name: z.string(),
+            sheet: z.string(),
+            row: z.number().int(),
+            /** How many rows of the file are about it. */
+            count: z.number().int(),
+            /** What speaks against it. */
+            doubt: z.string().optional(),
+          }),
+        )
+        .optional(),
     }),
   ),
   /** Rows not read as records, with the reason in plain words. */
@@ -325,11 +381,15 @@ export const bookSheet = z.object({
   totals: z.array(
     z.object({
       row: z.number().int(),
+      /** Where it stands: a row can state one for each vehicle. Books saved before that lack it. */
+      cell: z.string().optional(),
       field: z.string(),
       label: z.string(),
       stated: z.string(),
       added: z.string(),
       agrees: z.boolean(),
+      /** Its own, where its rows are in others too, or in another: only rows in it are held against it. */
+      currency: z.string().optional(),
     }),
   ),
   findings: z.array(bookFinding),
@@ -412,8 +472,15 @@ export const bookFigures = z.object({
   after: bookMoment,
   /** The book moved between the first and the last of its rows: that is in the difference too. */
   between: z.boolean(),
-  /** The vehicles in which a figure moved, by name. */
-  vehicles: z.array(bookPools.extend({ id: uuid, name: z.string() })),
+  /** The vehicles in which a figure moved, by name, each in its own currency. */
+  vehicles: z.array(
+    bookPools.extend({
+      id: uuid,
+      name: z.string(),
+      /** Left out where it is the book's. */
+      currency: z.string().optional(),
+    }),
+  ),
   /** How many other vehicles hold a position. */
   unchanged: z.number().int(),
   /** Every position of every vehicle, as Analytics counts them. */
@@ -437,10 +504,32 @@ export const bookFile = z.object({
   duplicate: z.boolean(),
   /** The document that keeps the file, when it is one the reader may open: a statement, a notice or a report. */
   documentId: uuid.optional(),
+  /** The other papers about the same as that document (decision 0041 D39), as its own page names them. */
+  otherPapers: z.array(otherPaper).optional(),
   /** What its totals should be, for a reader of every row of it. */
   expected: z.array(bookTotalKept).optional(),
   /** Once rows of it that can move a figure of the vehicles are in the book. */
   figures: bookFigures.optional(),
+  /**
+   * What it wrote was taken back, or all of it but what later work rests on (decision 0041 D39). The
+   * reason is null for a reader to whom some rows of the file are not shown: it may be about them.
+   */
+  takenBack: z
+    .object({
+      at: z.string(),
+      by: z.string().nullable(),
+      reason: z.string().nullable(),
+      isPart: z.boolean(),
+    })
+    .optional(),
+  /** Taking it back was asked for, and waits for somebody else to decide. */
+  takeBackAsked: z.boolean().optional(),
+  /** It is not waiting any more: the same file was added again, and that reading took its place. */
+  setAside: z
+    .object({ at: z.string(), by: z.string().nullable(), replacedBy: uuid.nullable() })
+    .optional(),
+  /** The same file as it was added at other times or under other names, the first one first. */
+  sameAs: z.array(z.object({ id: uuid, fileName: z.string(), receivedAt: z.string() })).optional(),
 });
 export type BookFile = z.infer<typeof bookFile>;
 
@@ -469,6 +558,11 @@ export const bookEntryBody = z
     shown: bookValues.optional(),
     names: z.array(bookNameChoice).max(20).optional(),
     reason: words(500).optional(),
+    /**
+     * The person was shown what looks like a slip, and says that it is right as typed. Without it
+     * such a form is refused (422, with `confirmed` among its errors) and nothing of it is kept.
+     */
+    confirmed: z.literal(true).optional(),
   })
   .strict();
 export type BookEntryBody = z.infer<typeof bookEntryBody>;
@@ -486,6 +580,11 @@ export const bookRecord = z.object({
    * caller may open it. A sheet has no page.
    */
   document: z.object({ id: uuid, page: z.number().int().min(1).nullable() }).optional(),
+  /**
+   * What else it goes by, when there is any: other names a file gave it, an old one, the name of a
+   * record it was joined with, the other addresses of a person. A company has them in its values.
+   */
+  otherNames: z.array(z.string()).optional(),
   updatedAt: z.string().nullable(),
 });
 export type BookRecord = z.infer<typeof bookRecord>;
@@ -511,6 +610,8 @@ export const BOOK_RECORDS_AT_ONCE = 2000;
 
 export const bookRecordQuery = z.object({
   q: z.string().trim().max(200).optional(),
+  /** Only what is kept of one client, for the kinds that are of one. */
+  client: z.uuid().optional(),
   cursor: z.string().max(400).optional(),
   limit: z.coerce.number().int().min(1).max(BOOK_RECORDS_AT_ONCE).default(100),
 });

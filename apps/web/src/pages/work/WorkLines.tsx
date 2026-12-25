@@ -7,12 +7,22 @@ import type { WorkLine } from '@pb/contracts';
 import { Badge, Card, SectionHeader } from '../../components/ui.js';
 import { ActionStatus } from '../../components/WorkflowActions.js';
 import { formatDate, lowerFirst } from '../../lib/format.js';
+import { focusOf } from '../../lib/role-focus.js';
 import { dueLabel, dueTone } from '../../lib/states.js';
 import type { ActionLog } from '../../lib/workflow.js';
 import { ALERT_DAYS_BEFORE_DUE } from '../deal/data.js';
-import { GROUP_WORDS, groupsOf, lookOf, offersStep, rowsOf } from './list.js';
+import { GROUP_WORDS, groupsOf, isInOneLine, lookOf, offersStep, rowsOf } from './list.js';
 import { Look } from './Looks.js';
-import { kindWord, kindWords, noteOf, placeOf, stepWords, titleOf, withWords } from './words.js';
+import {
+  allTogether,
+  kindWord,
+  kindWords,
+  noteOf,
+  placeOf,
+  stepWords,
+  titleOf,
+  withWords,
+} from './words.js';
 import type { Place } from './words.js';
 import './work.css';
 
@@ -77,6 +87,8 @@ function Line({
   const step = offersStep(line, roles) ? stepWords(line.step) : 'Open';
   const name = `${step}: ${title}${about === null ? '' : `, ${about}`}`;
   const lookId = `work-look-${line.key}`;
+  // Whoever works every desk has every role a line of theirs could wait for: naming it says nothing.
+  const isPlain = line.mine === 'role' && focusOf(roles)?.role === 'everyDesk';
   return (
     <li className={`pb-work-line${open ? ' is-open' : ''}`} data-testid="work-line">
       <div className="pb-work-what">
@@ -89,7 +101,7 @@ function Line({
       <div className="pb-work-due">
         <DueWords line={line} today={today} />
       </div>
-      <span className="pb-work-with">{withWords(line)}</span>
+      <span className="pb-work-with">{isPlain ? null : withWords(line)}</span>
       <div className="pb-work-do">
         {look !== null ? (
           <Button
@@ -145,7 +157,7 @@ export function WorkLines({
   const groups = (grouped ? groupsOf(lines) : [{ when: null, lines }]).map((group) => {
     const kinds = group.lines.map(({ kind }) => kind);
     const inFull = new Set(kinds.filter((kind) => opened.has(`${String(group.when)} ${kind}`)));
-    return { when: group.when, count: group.lines.length, rows: rowsOf(group.lines, inFull) };
+    return { ...group, count: group.lines.length, rows: rowsOf(group.lines, inFull) };
   });
   const shown = groups.flatMap(({ rows }) =>
     rows.flatMap((r) => ('line' in r ? [r.line.key] : [])),
@@ -166,7 +178,7 @@ export function WorkLines({
       return now;
     });
 
-  const listOf = ({ when, rows }: (typeof groups)[number]): ReactNode => (
+  const listOf = ({ when, rows, lines: all }: (typeof groups)[number]): ReactNode => (
     <ul className="pb-work-lines" aria-label={when === null ? 'Open tasks' : GROUP_WORDS[when]}>
       {rows.map((row) =>
         'line' in row ? (
@@ -182,6 +194,11 @@ export function WorkLines({
           />
         ) : (
           <li key={`more ${row.fold}`} className="pb-work-more">
+            {isInOneLine(row.fold) && !row.open ? (
+              <span className="pb-work-title">
+                {allTogether(all.filter(({ kind }) => kind === row.fold))}
+              </span>
+            ) : null}
             <Button
               size="small"
               appearance="subtle"
@@ -190,7 +207,7 @@ export function WorkLines({
             >
               {row.open
                 ? `Show fewer ${lowerFirst(kindWords(row.fold))}`
-                : `Show ${String(row.more)} more ${lowerFirst(kindWords(row.fold))}`}
+                : `Show ${isInOneLine(row.fold) ? '' : `${String(row.more)} more `}${lowerFirst(kindWords(row.fold))}`}
             </Button>
           </li>
         ),

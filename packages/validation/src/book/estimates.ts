@@ -1,6 +1,9 @@
 import { dateWords } from '@pb/calc';
-import { placeOf } from './columns.js';
+import type { BookKind } from '@pb/contracts';
+import { isMoney, placeOf } from './columns.js';
+import { bookField } from './kinds.js';
 import type { ColumnUse } from './recognize.js';
+import { isOfTimeAhead } from './still-to-come.js';
 
 /*
  * An estimate of a day to come beside the figure of the last one (decision 0041, D51): "FMV
@@ -31,4 +34,34 @@ export function sayEstimates(uses: readonly ColumnUse[]): void {
     use.reason = `it is an estimate, and ${placeOf(read.column)} gives the figure of ${day}`;
     delete use.unknown;
   }
+}
+
+/** Kinds whose rows are on record without every figure beside them. */
+const STAND_WITHOUT: ReadonlySet<BookKind> = new Set([
+  'holding',
+  'commitment',
+  'client_commitment',
+  'fund_holding',
+]);
+/**
+ * Leaves out a figure of a time that has not begun, beside others: "NAV 2027", "To be called in
+ * Q1 2027". Nobody has it yet, whatever day the sheet is of. Where it is the only one, the whole
+ * list is of that time; and a day that is ahead can be that of a report sent early, so it is asked.
+ */
+export function leaveTimesAhead(
+  kind: BookKind,
+  uses: readonly ColumnUse[],
+  today: string | undefined,
+): void {
+  if (!STAND_WITHOUT.has(kind)) return;
+  const amounts = uses.filter(({ field: key }) => {
+    const field = key === null ? undefined : bookField(kind, key);
+    return field !== undefined && isMoney(field);
+  });
+  const ahead = amounts.filter(
+    ({ strength, column }) => strength !== 'given' && isOfTimeAhead(column.heading.text, today),
+  );
+  if (ahead.length === amounts.length) return;
+  for (const use of ahead)
+    Object.assign(use, { field: null, strength: null, reason: 'its time has not come yet' });
 }

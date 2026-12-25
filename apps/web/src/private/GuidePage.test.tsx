@@ -20,7 +20,7 @@ import {
 } from '../app/nav.js';
 import { commandLabel } from '../lib/states.js';
 import GuidePage from './GuidePage.js';
-import { TEAM_LINK } from './nav.js';
+import { INVESTORS_LINK, LOGOS_LINK, RELATIONS_LINK, TEAM_LINK } from './nav.js';
 
 vi.mock('../app/env.js', () => ({ previewMode: false, privateMode: true }));
 vi.mock('@tanstack/react-router', async () =>
@@ -75,6 +75,7 @@ describe('the guide of the private portal', () => {
       'Add it to the book',
       'Close the gaps',
       'Compare the totals',
+      'Put the logos in',
     ]);
     expect(steps('As things happen').slice(0, 2)).toEqual(['What waits for you', 'What is due']);
     const [first, last] = ['A new deal', 'Deals you answered before'];
@@ -94,6 +95,7 @@ describe('the guide of the private portal', () => {
       'Client packages',
     ]);
     expect(steps('Find it and take it with you')).toEqual([
+      'Larger words',
       'Anything by its name',
       'The same rows again',
       'A list in Excel',
@@ -103,6 +105,7 @@ describe('the guide of the private portal', () => {
       'Who does what',
       'Inviting somebody',
       'A second look',
+      'Investor relations',
       'Saving',
       'Going back',
     ]);
@@ -117,14 +120,20 @@ describe('the guide of the private portal', () => {
     ['Statements and reports', 'then there is no document to open'],
     ['What is late', 'the portal sends nothing'],
     ['Who is where', 'Time away needs no reason'],
+    ['Something added by mistake', 'Once somebody else approves it'],
+    ['Something added by mistake', 'the page offers you Take a second look'],
+    ['The same one twice', 'Once somebody else approves it'],
     ['Before the committee', 'somebody other than its lead'],
     ['The decision', 'One recorded decision is enough'],
     ['Deals you answered before', 'each with its outcome'],
     ['Values', 'Locked as soon as it is added'],
     ['Client packages', 'an approver accepts it with a reason'],
     ['Anything by its name', 'the beginning of its text'],
+    ['Put the logos in', 'none is sent anywhere'],
+    ['Larger words', 'in that browser alone'],
     ['The same rows again', 'A viewer opens the views the team shares and keeps none'],
     ['No guesses', 'the page of the investment says of which day'],
+    ['Another currency', 'each amount at the exchange rate of its own day'],
     ['Its source', 'has no source there'],
     ['Who does what', 'is not shown Records, the clients, their packages or the audit trail'],
     ['A second look', 'a reviewer or the owner does'],
@@ -147,7 +156,7 @@ describe('the guide of the private portal', () => {
         ADMIN_TABS,
         BOOK_LINKS,
         DATA_LINKS,
-        [TEAM_LINK],
+        [TEAM_LINK, INVESTORS_LINK, RELATIONS_LINK, LOGOS_LINK],
       ]
         .flat()
         .map(({ to }) => to)
@@ -160,10 +169,17 @@ describe('the guide of the private portal', () => {
 
   // A button that gets another name has to get it here too.
   it.each([
+    ['To settle', 'pages/book/Settle.tsx'],
     ['Add to the book', 'pages/book/Reading.tsx'],
     ['Send for review', 'pages/book/Reading.tsx'],
     ['Taken in before', 'pages/book/AddFiles.tsx'],
     ['Record the payment', 'pages/capital/NoticePayment.tsx'],
+    ['Take this file back', 'pages/book/take-back.ts'],
+    ['Take it back', 'pages/book/take-back.ts'],
+    ['Entered twice', 'pages/book/Doubles.tsx'],
+    ['They are two', 'pages/book/Doubles.tsx'],
+    ['Replaced by a later one', 'pages/documents/other-papers.ts'],
+    ['Ask to join them', 'pages/book/DoublePair.tsx'],
     ['New opportunity', 'pages/pipeline/Pipeline.tsx'],
     ['Send to the committee', 'pages/pipeline/DealPapers.tsx'],
     ['Edit', 'pages/book/RecordButton.tsx'],
@@ -177,6 +193,7 @@ describe('the guide of the private portal', () => {
     ['Add to the schedule', 'pages/calendar/SchedulePage.tsx'],
     ['Paste from Excel', 'pages/calendar/SchedulePage.tsx'],
     ['Start package', 'pages/reporting/packages/Packages.tsx'],
+    ['Text size', 'components/TextSize.tsx'],
     ['Search', 'components/SearchBox.tsx'],
     ['Keep this view', 'components/KeptViews.tsx'],
     ['Download', 'components/DownloadTable.tsx'],

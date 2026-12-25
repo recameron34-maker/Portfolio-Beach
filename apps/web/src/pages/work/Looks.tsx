@@ -8,7 +8,15 @@ import { describeActionError, useValuationCommand } from '../../app/mutations.js
 import { UnavailableState } from '../../components/UnavailableState.js';
 import { KeyValueTable, RowsSkeleton } from '../../components/ui.js';
 import { CommandButtons, ReasonDialog } from '../../components/WorkflowActions.js';
-import { formatDate, formatMoneyM, formatPct, labelOf, MISSING, plural } from '../../lib/format.js';
+import { BOOK_CURRENCY } from '../../lib/currency-words.js';
+import {
+  formatDate,
+  formatMoneyMIn,
+  formatPct,
+  labelOf,
+  MISSING,
+  plural,
+} from '../../lib/format.js';
 import { commandLabel, commandOptions, humanizeState } from '../../lib/states.js';
 import type { CommandOption } from '../../lib/states.js';
 import { resultSuffix } from '../../lib/workflow.js';
@@ -104,8 +112,14 @@ function ValueLook({ line, roles, log, onDone }: LookProps): ReactNode {
       <KeyValueTable
         label={`${subject}, figures`}
         rows={[
-          { label: 'Fair value', value: formatMoneyM(detail.fairValue) },
-          { label: 'Prior quarter, Locked', value: formatMoneyM(detail.priorFairValue) },
+          {
+            label: 'Fair value',
+            value: formatMoneyMIn(detail.fairValue, detail.currency ?? BOOK_CURRENCY),
+          },
+          {
+            label: 'Prior quarter, Locked',
+            value: formatMoneyMIn(detail.priorFairValue, detail.currency ?? BOOK_CURRENCY),
+          },
           {
             label: 'Change',
             value: aboveVarianceFlag(detail.changePct)

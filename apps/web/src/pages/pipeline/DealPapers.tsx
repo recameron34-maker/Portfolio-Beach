@@ -1,12 +1,12 @@
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { Button, Textarea } from '@fluentui/react-components';
-import { paperKind } from '@pb/contracts';
+import { dealPaperKind } from '@pb/contracts';
 import type {
   DealDossier,
   DealPapers,
   OpportunityDetail,
-  PaperKind,
+  DealPaperKind,
   PaperPart,
   PaperVersion,
 } from '@pb/contracts';
@@ -232,7 +232,7 @@ function PaperCommands({
   log,
 }: {
   id: string;
-  kind: PaperKind;
+  kind: DealPaperKind;
   papers: DealPapers;
   /** The parts somebody is writing in at the moment. */
   open: ReadonlySet<string>;
@@ -331,7 +331,7 @@ export function PapersCard({
             out. A paper that is sent is kept as it was, with its hash.
           </p>
           <div className="pb-two-col">
-            {paperKind.options.map((kind) => (
+            {dealPaperKind.options.map((kind) => (
               <PaperCommands
                 key={kind}
                 id={detail.id}

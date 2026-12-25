@@ -23,7 +23,8 @@ import {
 } from '../../components/ui.js';
 import { StepStrip } from '../../components/StepStrip.js';
 import { ActionLogCard, ActionStatus } from '../../components/WorkflowActions.js';
-import { formatDate, formatDateTime, formatMoneyM, labelOf, MISSING } from '../../lib/format.js';
+import { AmountsCurrency, useAmounts } from '../../lib/amounts.js';
+import { formatDate, formatDateTime, labelOf, MISSING } from '../../lib/format.js';
 import { humanizeState } from '../../lib/states.js';
 import { balanceTiles } from '../../lib/tiles.js';
 import { useActionLog } from '../../lib/workflow.js';
@@ -196,6 +197,7 @@ function HistoryCard({ detail }: { detail: OpportunityDetail }): ReactNode {
 }
 
 function ClosingSummaryCard({ detail }: { detail: OpportunityDetail }): ReactNode {
+  const { money, words } = useAmounts();
   const c = detail.closing;
   return (
     <Card testId="opportunity-closing" id="opportunity-closing">
@@ -212,7 +214,7 @@ function ClosingSummaryCard({ detail }: { detail: OpportunityDetail }): ReactNod
             label="Closing summary"
             rows={[
               { label: 'Close date', value: formatDate(c.closeDate) },
-              { label: 'Commitment', value: formatMoneyM(c.commitmentAmount) },
+              { label: 'Commitment', value: money(c.commitmentAmount) },
               {
                 label: 'State',
                 value: <Badge tone={closingTone(c.state)}>{humanizeState(c.state)}</Badge>,
@@ -222,7 +224,7 @@ function ClosingSummaryCard({ detail }: { detail: OpportunityDetail }): ReactNod
                 label: 'Items open',
                 value: `${c.itemsOpen} (${c.itemsRequiredOpen} required)`,
               },
-              { label: 'Allocation tie-out', value: tieOutLabel(c.allocationTieOut) },
+              { label: 'Allocation tie-out', value: words(tieOutLabel(c.allocationTieOut)) },
             ]}
           />
           <p className="pb-note">
@@ -408,6 +410,7 @@ function Body({
   const dossier = read.data ?? null;
   const beside = dossier === null ? null : besideOf(detail.stage, dossier);
   useAskedPart(dossier !== null);
+  const { money, words } = useAmounts();
   const requiredOpen = detail.gates.diligence.requiredOpen;
   const agingNote = agingHint(detail.stage, detail.daysInStage);
   const parts = { detail, dossier, roles, userId, log };
@@ -456,7 +459,7 @@ function Body({
       <div ref={balanceTiles} className="pb-tiles" data-testid="opportunity-tiles">
         <StatTile
           label="Target commitment"
-          value={formatMoneyM(detail.targetCommitment)}
+          value={money(detail.targetCommitment)}
           hint={detail.currency}
         />
         <StatTile
@@ -473,7 +476,9 @@ function Body({
         />
         <StatTile
           label="Allocation tie-out"
-          value={detail.closing === null ? MISSING : tieOutLabel(detail.closing.allocationTieOut)}
+          value={
+            detail.closing === null ? MISSING : words(tieOutLabel(detail.closing.allocationTieOut))
+          }
           hint={
             detail.closing === null
               ? `No closing record${isLive ? ' yet' : ''}`
@@ -622,9 +627,12 @@ export function OpportunityPage(): ReactNode {
       </>
     );
   }
+  // Every amount of a deal is in the currency of the deal, its closing and its lines included.
   return (
-    <TablesOf id={id} name={`${q.data.name}: ${q.data.companyName}`}>
-      <Body detail={q.data} roles={me.data?.roles ?? []} userId={me.data?.userId ?? null} />
-    </TablesOf>
+    <AmountsCurrency value={q.data.currency}>
+      <TablesOf id={id} name={`${q.data.name}: ${q.data.companyName}`}>
+        <Body detail={q.data} roles={me.data?.roles ?? []} userId={me.data?.userId ?? null} />
+      </TablesOf>
+    </AmountsCurrency>
   );
 }

@@ -8,7 +8,9 @@ import {
   entryStake,
   equityValue,
   evToEbitda,
+  exchanged,
   gainByDriver,
+  gainInCurrency,
   indexedLevel,
   latestPeriod,
   lockedNear,
@@ -24,7 +26,18 @@ import {
   valueCreationRollup,
   yearOf,
 } from '@pb/calc';
-import type { Decimal, PositionOnDateInput, StatedTotals, ValueCreationBridge } from '@pb/calc';
+import type {
+  CashFlow,
+  Decimal,
+  GainByDriver,
+  GainInCurrency,
+  OpenExchange,
+  PositionOnDate,
+  PositionOnDateInput,
+  SinceEntryMeasures,
+  StatedTotals,
+  ValueCreationBridge,
+} from '@pb/calc';
 import { matchesValueCreationFilters } from '@pb/contracts';
 import type {
   BridgeReason,
@@ -39,9 +52,12 @@ import { toCsv } from '@pb/validation';
 import { configDecimal, configError } from '../common/definitions.js';
 import { compareText } from '../common/order.js';
 import { QUARTERLY_REPORTING_DEAL_TYPES } from '../documents/expected.js';
+import { figuresInput } from '../portfolio/loaders.js';
 import type { InvestmentBaseRow, LoadedPosition } from '../portfolio/loaders.js';
-import { str, typedFlows } from '../portfolio/metrics.js';
-import type { OperatingRow, ValuationRow } from '../portfolio/metrics.js';
+import { onDateAsAsked, positionFigures, str, typedFlows } from '../portfolio/metrics.js';
+import type { OperatingRow, PositionFigures, ValuationRow } from '../portfolio/metrics.js';
+import { asGiven } from '../portfolio/money.js';
+import type { Exchanges } from '../portfolio/money.js';
 
 /*
  * Value creation and entry metric analytics (docs/04 M13 and M20, docs/08 section 8), pure so the
@@ -94,6 +110,15 @@ export interface PositionInputs extends LoadedPosition {
   operating: OperatingRow[];
 }
 
+/** What is the same for every position of a view. */
+export interface ViewSettings {
+  bands: EntryBands;
+  /** The book's currency: a company that reports in another one says which. */
+  bookCurrency: string;
+  /** What puts the figures of a company into the currency of our position in it. */
+  exchanges: Exchanges;
+}
+
 const withCalcStatus = <Row extends OperatingRow>(rows: readonly Row[]): Row[] =>
   rows.map((r) => ({ ...r, status: r.status.replace('record_status.', '') }));
 
@@ -103,9 +128,10 @@ const multipleOf = (row: OperatingRow): Decimal | null =>
 const leverageOf = (row: OperatingRow): Decimal | null =>
   row.netDebt === null ? null : netDebtToEbitda(row.netDebt, row.ebitdaLtm);
 
-function pointOf(row: OperatingRow): ValueCreationPoint {
+function pointOf(row: OperatingRow, bookCurrency: string): ValueCreationPoint {
   return {
     periodEnd: row.periodEnd,
+    ...(row.currency === bookCurrency ? {} : { currency: row.currency }),
     revenueLtm: row.revenueLtm,
     ebitdaLtm: row.ebitdaLtm,
     ev: row.ev,
@@ -172,6 +198,7 @@ export function bridgeOf(
       reason: forwardDated ? 'entry_snapshot_forward_dated' : 'no_entry_snapshot',
     };
   if (current === null) return { bridge: null, reason: 'no_current_quarter' };
+  if (entry.currency !== current.currency) return { bridge: null, reason: 'other_currency' };
   if (!givesFigures(entry) || !givesFigures(current))
     return { bridge: null, reason: 'missing_figures' };
   const result = valueCreationBridge(
@@ -193,47 +220,117 @@ const figuresOf = (row: OperatingRow): Parameters<typeof sinceEntryMeasures>[0] 
 });
 
 /**
- * A position's approved flows on or before the as-of date as the row carries them: signed from
- * our side (paid out negative, received positive, fees and expenses included), by date and then
- * by amount so the same book always answers the same list.
+ * How the company changed since entry. Two quarters in two currencies are not compared (docs/08
+ * rule 19.7): only a multiple of each, which has no currency, is set against the other.
  */
-export function signedFlows(
-  inputs: Pick<PositionInputs, 'flows'>,
-  asOf: string,
-): ValueCreationPosition['flows'] {
-  return toSignedFlows(typedFlows(inputs.flows.filter((f) => f.flowDate <= asOf)))
+function sinceEntry(
+  entry: OperatingRow | null,
+  current: OperatingRow | null,
+): SinceEntryMeasures | null {
+  if (entry === null || current === null) return null;
+  const measures = sinceEntryMeasures(figuresOf(entry), figuresOf(current));
+  if (entry.currency === current.currency) return measures;
+  return {
+    ...measures,
+    ebitdaGrowth: null,
+    evGrowth: null,
+    equityValueGrowth: null,
+    netDebtChange: null,
+  };
+}
+
+/** Signed flows as a row carries them, by date and then by amount, so a book always answers the same. */
+const flowsInOrder = (flows: readonly CashFlow[]): ValueCreationPosition['flows'] =>
+  flows
     .map((f) => ({ date: f.date, amount: D(f.amount) }))
     .sort((a, b) => compareText(a.date, b.date) || a.amount.comparedTo(b.amount))
     .map((f) => ({ date: f.date, amount: str(f.amount)! }));
+
+/**
+ * A position's approved flows on or before the as-of date, in its own currency: signed from our
+ * side (paid out negative, received positive, fees and expenses included).
+ */
+export const signedFlows = (
+  inputs: Pick<PositionInputs, 'flows'>,
+  asOf: string,
+): ValueCreationPosition['flows'] =>
+  flowsInOrder(toSignedFlows(typedFlows(inputs.flows.filter((f) => f.flowDate <= asOf))));
+
+type OurSide = Pick<PositionFigures, 'invested' | 'distributions' | 'nav'>;
+
+/**
+ * Our side in the position's own currency: it is what is set against the company, whatever
+ * currency the row is in (docs/08 rule 19.7).
+ */
+function ownFigures(inputs: PositionInputs, asOf: string): OurSide {
+  const { row, summary, exchange } = inputs;
+  if (exchange.to === row.currency) return summary;
+  return positionFigures({ ...figuresInput(inputs), exchange: asGiven(row.currency) }, asOf);
+}
+
+/** NAV and distributions less what was paid in; null while one of them is open. */
+const gainOf = ({ invested, distributions, nav }: OurSide): Decimal | null =>
+  invested === null || distributions === null || nav === null
+    ? null
+    : totalGain(distributions, nav, invested);
+
+/**
+ * Our gain by driver in the currency of the row, with what the exchange rate did beside the four
+ * (docs/08 rule 19.7); null while the gain is open in it.
+ */
+function splitInCurrency(
+  parts: GainByDriver,
+  gain: Decimal | null,
+  { conversion }: PositionOnDate,
+  exchange: OpenExchange,
+): GainInCurrency | null {
+  const day = conversion?.partsOn ?? null;
+  return gain === null || day === null ? null : gainInCurrency(parts, gain, day, exchange);
+}
+
+/** The company's equity value at entry in the currency of our position, at the rate of that day. */
+function equityAtEntry(
+  entry: OperatingRow | null,
+  currency: string,
+  exchanges: Exchanges,
+): Decimal | null {
+  const equity = entry === null ? null : equityValue(entry.ev, entry.netDebt);
+  if (entry === null || equity === null || entry.currency === currency) return equity;
+  return exchanged(equity, entry.periodEnd, exchanges(entry.currency, currency)).amount;
 }
 
 /** One position's row: the company side from its quarters, our side from the portfolio's own metrics. */
 export function computePosition(
   inputs: PositionInputs,
   asOf: string,
-  bands: EntryBands,
+  { bands, bookCurrency, exchanges }: ViewSettings,
 ): ValueCreationPosition {
-  const { row, summary } = inputs;
+  const { row, summary, exchange } = inputs;
   const bought = summary.entryDateKnown ? summary.entryDate : null;
   const { entry, current, forwardDated } = entryAndCurrent(inputs.operating, asOf, row.exitDate);
-  const measures =
-    entry === null || current === null
-      ? null
-      : sinceEntryMeasures(figuresOf(entry), figuresOf(current));
+  const measures = sinceEntry(entry, current);
   const { bridge, reason } = bridgeOf(entry, current, forwardDated);
 
   // Our side is the position's own summary (the figures the portfolio grid shows), never a
   // second calculation: invested, distributions and NAV as of the date, and the mark behind it.
   const { invested, distributions, nav } = summary;
-  const calculable = invested !== null && distributions !== null && nav !== null;
-  const gain = calculable ? totalGain(distributions, nav, invested) : null;
-  const valuationGrowth = calculable ? valueChange(D(nav).plus(distributions), invested) : null;
+  const own = ownFigures(inputs, asOf);
+  const ownGain = gainOf(own);
+  const gain = own === summary ? ownGain : gainOf(summary);
+  const valuationGrowth =
+    ownGain === null ? null : valueChange(D(own.nav!).plus(own.distributions!), own.invested);
   const ebitdaGrowth = measures?.ebitdaGrowth ?? null;
   // Our gain against the company's drivers at our entry stake (docs/08 section 8): without a
   // bridge the bridge's reason stands, otherwise the split says why it has none.
-  const ours = bridge === null ? null : gainByDriver(gain, invested, bridge);
-  const split = ours?.value ?? null;
-  const gainReason: ValueCreationReason | null = ours === null ? reason : (ours.reason ?? null);
+  const ours = bridge === null ? null : gainByDriver(ownGain, own.invested, bridge);
+  const held = own === summary ? null : onDateAsAsked(figuresInput(inputs), asOf);
+  const parts = ours?.value ?? null;
+  const converted =
+    parts === null || held === null ? null : splitInCurrency(parts, gain, held, exchange);
+  const split: GainByDriver | null = held === null ? parts : converted;
+  const gainReason: ValueCreationReason | null =
+    ours === null ? reason : (ours.reason ?? (split === null ? 'no_rate' : null));
+  const open = held?.conversion?.open;
 
   return {
     id: row.id,
@@ -250,8 +347,8 @@ export function computePosition(
     exitDate: row.exitDate,
     isActive: row.isActive,
     status: row.isActive ? 'active' : 'realized',
-    entry: entry === null ? null : pointOf(entry),
-    current: current === null ? null : pointOf(current),
+    entry: entry === null ? null : pointOf(entry, bookCurrency),
+    current: current === null ? null : pointOf(current, bookCurrency),
     growth: {
       ebitdaGrowth: str(ebitdaGrowth),
       evGrowth: str(measures?.evGrowth ?? null),
@@ -298,7 +395,7 @@ export function computePosition(
     ),
     // The stake needs the entry snapshot and our invested capital only, so it stands where the
     // bridge does not (a current quarter with EBITDA below zero, say).
-    stake: str(entryStake(invested, entry === null ? null : equityValue(entry.ev, entry.netDebt))),
+    stake: str(entryStake(own.invested, equityAtEntry(entry, row.currency, exchanges))),
     gain: str(gain),
     gainByDriver:
       split === null
@@ -310,11 +407,14 @@ export function computePosition(
             other: str(split.other)!,
             revenueGrowth: str(split.revenueGrowth),
             marginChange: str(split.marginChange),
+            ...(converted === null ? {} : { exchangeRate: str(converted.exchangeRate)! }),
           },
     gainNotCalculable: gainReason,
-    flows: signedFlows(inputs, asOf),
+    flows: held === null ? signedFlows(inputs, asOf) : flowsInOrder(held.signed),
     entryMultipleBand: bandKeyOf(entry === null ? null : multipleOf(entry), bands.multiple),
     entryLeverageBand: bandKeyOf(entry === null ? null : leverageOf(entry), bands.leverage),
+    ...(summary.converted === undefined ? {} : { converted: summary.converted }),
+    ...(open !== undefined && Object.values(open).includes(true) ? { openInCurrency: open } : {}),
   };
 }
 
@@ -366,7 +466,7 @@ function markIndexOf(
  * The indexed series of one position: the entry snapshot (the company lines at 100), then each
  * approved quarter after it on or before the as-of date, or on or before the exit of a position
  * realized by then (the series stops where its bridge does). The company lines are indexed to the
- * entry figures; `markIndex` is the Locked mark that counts for the quarter (lockedNear, the
+ * entry figures, which a quarter in another currency is not set against (docs/08 rule 19.7); `markIndex` is the Locked mark that counts for the quarter (lockedNear, the
  * valuation board's rule) per 100 of the capital it was given for. A figure that is missing, or
  * whose base is not positive, is null: never carried and never zero.
  */
@@ -382,16 +482,19 @@ export function seriesOf(
   const cutoff = bridgeCutoff(inputs.row.exitDate, asOf);
   const company = (
     row: OperatingRow,
-  ): Pick<ValueCreationSeriesPoint, 'ebitdaIndex' | 'evIndex' | 'equityValueIndex'> => ({
-    ebitdaIndex: str(indexedLevel(row.ebitdaLtm, entry?.ebitdaLtm ?? null)),
-    evIndex: str(indexedLevel(row.ev, entry?.ev ?? null)),
-    equityValueIndex: str(
-      indexedLevel(
-        equityValue(row.ev, row.netDebt),
-        entry === null ? null : equityValue(entry.ev, entry.netDebt),
+  ): Pick<ValueCreationSeriesPoint, 'ebitdaIndex' | 'evIndex' | 'equityValueIndex'> => {
+    const base = entry?.currency === row.currency ? entry : null;
+    return {
+      ebitdaIndex: str(indexedLevel(row.ebitdaLtm, base?.ebitdaLtm ?? null)),
+      evIndex: str(indexedLevel(row.ev, base?.ev ?? null)),
+      equityValueIndex: str(
+        indexedLevel(
+          equityValue(row.ev, row.netDebt),
+          base === null ? null : equityValue(base.ev, base.netDebt),
+        ),
       ),
-    ),
-  });
+    };
+  };
   const points: ValueCreationSeriesPoint[] = [];
   if (entry !== null)
     points.push({ periodEnd: entry.periodEnd, isEntry: true, ...company(entry), markIndex: null });
@@ -498,14 +601,32 @@ export const VALUE_CREATION_CSV_COLUMNS = [
   'investmentId',
   'payments',
 ] as const;
-type CsvColumn = (typeof VALUE_CREATION_CSV_COLUMNS)[number];
+
+/**
+ * The columns after those where something is in another currency than the book's: that of our
+ * figures in the file, then the position's own and those the company reports in, what the exchange
+ * rate did to our gain, and the rates that figures wait for.
+ */
+export const VALUE_CREATION_CURRENCY_COLUMNS = [
+  'currency',
+  'positionCurrency',
+  'entryCurrency',
+  'currentCurrency',
+  'gainExchangeRate',
+  'ratesMissing',
+] as const;
+type CsvColumn =
+  (typeof VALUE_CREATION_CSV_COLUMNS)[number] | (typeof VALUE_CREATION_CURRENCY_COLUMNS)[number];
 
 /** One position as the export's cells; a figure that is not calculable is an empty cell, never a zero. */
 function csvCells(
   p: ValueCreationPosition,
   multipleLabels: ReadonlyMap<string, string>,
   leverageLabels: ReadonlyMap<string, string>,
+  bookCurrency: string,
 ): Record<CsvColumn, string | null> {
+  const currencyOf = (point: ValueCreationPoint | null): string | null =>
+    point === null ? null : (point.currency ?? bookCurrency);
   return {
     investmentNumber: p.investmentNumber,
     companyName: p.companyName,
@@ -570,8 +691,21 @@ function csvCells(
     entryLeverageBand: leverageLabels.get(p.entryLeverageBand) ?? p.entryLeverageBand,
     investmentId: p.id,
     payments: p.payments,
+    currency: bookCurrency,
+    positionCurrency: p.converted?.from ?? bookCurrency,
+    entryCurrency: currencyOf(p.entry),
+    currentCurrency: currencyOf(p.current),
+    gainExchangeRate: p.gainByDriver?.exchangeRate ?? null,
+    ratesMissing:
+      p.converted?.ratesMissing
+        ?.flatMap(({ currency, days }) => days.map((day) => `${currency} ${day}`))
+        .join(', ') ?? null,
   };
 }
+
+/** Whether anything of a row is in another currency than the book's. */
+const isInAnother = (p: ValueCreationPosition): boolean =>
+  p.converted !== undefined || p.entry?.currency !== undefined || p.current?.currency !== undefined;
 
 /** The positions of a view that pass its filters: the rule a page filters its own rows by. */
 export function filteredPositions(
@@ -583,16 +717,25 @@ export function filteredPositions(
 
 /**
  * The positions as CSV: a header line and one line per position that passes the filters (every
- * position when none is set), with the band labels of the view.
+ * position when none is set), with the band labels of the view. The columns are those of the view,
+ * whatever a filter leaves of it.
  */
-export function valueCreationCsv(view: ValueCreation, filters: ValueCreationFilters = {}): string {
+export function valueCreationCsv(
+  view: ValueCreation,
+  bookCurrency: string,
+  filters: ValueCreationFilters = {},
+): string {
+  const columns = [
+    ...VALUE_CREATION_CSV_COLUMNS,
+    ...(view.positions.some(isInAnother) ? VALUE_CREATION_CURRENCY_COLUMNS : []),
+  ];
   const multipleLabels = new Map(view.cohorts.byEntryMultiple.map((c) => [c.key, c.label]));
   const leverageLabels = new Map(view.cohorts.byEntryLeverage.map((c) => [c.key, c.label]));
   return toCsv(
-    VALUE_CREATION_CSV_COLUMNS,
+    columns,
     filteredPositions(view, filters).map((p) => {
-      const cells = csvCells(p, multipleLabels, leverageLabels);
-      return VALUE_CREATION_CSV_COLUMNS.map((column) => cells[column] ?? '');
+      const cells = csvCells(p, multipleLabels, leverageLabels, bookCurrency);
+      return columns.map((column) => cells[column] ?? '');
     }),
   );
 }

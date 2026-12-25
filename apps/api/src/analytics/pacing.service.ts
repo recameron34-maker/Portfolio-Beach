@@ -13,11 +13,46 @@ import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
 import type { Logger } from '../common/logging.js';
 import { compareDecimalDesc, compareText } from '../common/order.js';
-import { LOGGER, PACING_CONFIG } from '../common/tokens.js';
+import { DEFINITIONS, LOGGER, PACING_CONFIG } from '../common/tokens.js';
 import { DbService } from '../db/db.service.js';
 import { loadPacingCommitments } from '../portfolio/commitments.js';
+import type { PacingCommitmentRow } from '../portfolio/commitments.js';
+import { Converted, inBookCurrency, loadExchanges } from '../portfolio/money.js';
+import type { CurrencyDefinitions, Exchanges } from '../portfolio/money.js';
 import { loadCompanyExposures, NOT_RECORDED } from './analytics.service.js';
 import { loadPlansOnRecord, sayPlansOffRecord } from './pacing-plans.js';
+
+/**
+ * The commitments of a vehicle in its own currency. What one in another is for is open and has no
+ * day, so it counts at the last exchange rate by the date (docs/08 rule 19.4); one without a rate
+ * stays as it is, which the rule counts apart (rule 14.1).
+ */
+function inItsCurrency(
+  rows: readonly PacingCommitmentRow[],
+  currency: string,
+  asOf: string,
+  exchanges: Exchanges,
+): { commitments: readonly PacingCommitmentRow[] } & Pick<PacingVehicle, 'converted'> {
+  if (rows.every((row) => row.currency === currency)) return { commitments: rows };
+  const into = new Converted((from) => exchanges(from, currency));
+  let count = 0;
+  const commitments = rows.map((row) => {
+    if (row.currency === currency) return row;
+    const amount = into.open(row.amount, row.currency, asOf);
+    if (amount === null) return row;
+    count += 1;
+    return { ...row, amount: amount.toFixed(), currency };
+  });
+  const ratesMissing = into.missing();
+  return {
+    commitments,
+    converted: {
+      count,
+      openAt: into.counted() ?? [],
+      ...(ratesMissing === undefined ? {} : { ratesMissing }),
+    },
+  };
+}
 
 /**
  * Pacing and exposure targets (docs/04 M17): rules 14.1 and 14.2 of docs/08 over the stored
@@ -34,12 +69,13 @@ export class PacingService {
     private readonly db: DbService,
     @Inject(PACING_CONFIG) private readonly config: PacingConfig,
     @Inject(LOGGER) private readonly logger: Logger,
+    @Inject(DEFINITIONS) private readonly definitions: CurrencyDefinitions,
   ) {}
 
   /**
    * Every figure is built from what the caller may read (row-level security decides: client
-   * entitlement, SEC-5.2, and information walls, SEC-5.3), a vehicle at a time and never across
-   * currencies. Nothing is counted past what the caller reads, and nothing in the answer marks
+   * entitlement, SEC-5.2, and information walls, SEC-5.3), a vehicle at a time and in its own
+   * currency; the held NAV is in the book's. Nothing is counted past what the caller reads, and nothing in the answer marks
    * that more exists: a wall never reveals that a record is there (decision 0033, item 25).
    * A vehicle is listed when the caller reads a commitment of it. A planned vehicle the caller
    * reads nothing of is listed only for a caller entitled to every client: for anyone else it
@@ -47,6 +83,7 @@ export class PacingService {
    * A plan year after the year of the date is listed, compared with nothing and out of the total.
    */
   async view(principal: Principal, requestId: string, asOf: string): Promise<PacingView> {
+    const asked = inBookCurrency(this.definitions);
     return this.db.run(principal, requestId, async (tx, audit) => {
       const own = await loadPacingCommitments(tx, asOf);
       const onRecord = await loadPlansOnRecord(tx);
@@ -74,7 +111,12 @@ export class PacingService {
           tx,
           plannedVehicles.map((v) => v.vehicleName),
         );
-      const held = await loadCompanyExposures(tx, asOf);
+      const held = await loadCompanyExposures(tx, asOf, asked);
+      const exchanges = await loadExchanges(
+        tx,
+        asked,
+        own.flatMap((row) => [row.currency, row.vehicleCurrency]),
+      );
 
       const asOfYear = Number(asOf.slice(0, 4));
       const listed = new Map(
@@ -92,7 +134,8 @@ export class PacingService {
           const rows = own.filter((row) => row.vehicleId === vehicle.vehicleId);
           const kept = onRecord.get(vehicle.vehicleId);
           const plan = kept ?? pacingPlanFor(this.config, vehicle.vehicleName);
-          const input = { currency: vehicle.currency, commitments: rows };
+          const { commitments, converted } = inItsCurrency(rows, vehicle.currency, asOf, exchanges);
+          const input = { currency: vehicle.currency, commitments };
           const every = pacingByVintage({ ...input, plan });
           // The total is the rule's own, over the plan up to the year of the date: a plan year
           // that has not begun is not yet to be met, and counting it would read as a shortfall.
@@ -128,6 +171,7 @@ export class PacingService {
                 : { ...year, ahead: year.year > asOfYear },
             ),
             total: toDate.total,
+            ...(converted === undefined ? {} : { converted }),
           };
         });
 
@@ -160,6 +204,7 @@ export class PacingService {
           heldNav: held.heldNav,
           activePositions: held.activePositions,
           withoutValue: held.withoutValue,
+          ...(held.withoutRate === 0 ? {} : { withoutRate: held.withoutRate }),
           dimensions,
         },
         calcVersion: CALC_VERSION,

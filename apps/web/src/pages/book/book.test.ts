@@ -16,6 +16,7 @@ import {
   columnFindings,
   columnPlace,
   changeText,
+  currencyOf,
   countOf,
   countsWords,
   fileWord,
@@ -38,7 +39,6 @@ import {
   standingOfFile,
   leftWords,
   takenWords,
-  thingsToSettle,
   TOLD_BY,
   toldColumns,
   totalsApart,
@@ -48,6 +48,7 @@ import {
   whatItIs,
   whyForApprover,
 } from './book.js';
+import { thingsToSettle } from './settle.js';
 
 const sheet = (change: Partial<BookSheet> = {}): BookSheet => ({
   name: 'Holdings',
@@ -480,15 +481,17 @@ describe('what is asked of the person', () => {
     expect(askedBy(readingOf({ sheets: [{ ...unsure, use: true, kind: 'contact' }] }))).toEqual([]);
   });
 
-  it('counts the rows with a problem of their own as one more thing to settle', () => {
+  it('counts each reason that holds rows back as one more thing to settle', () => {
     const reading = readingOf({
       rows: [
         row({ effect: 'problem', links: [near('Example Growth Prtnrs III')] }),
         row({ row: 6, effect: 'problem', findings: [error('cost')] }),
-        row({ row: 7, effect: 'problem', findings: [error('value')] }),
+        row({ row: 7, effect: 'problem', findings: [error('cost')] }),
+        row({ row: 8, effect: 'problem', findings: [error('value')] }),
       ],
     });
-    expect(thingsToSettle(reading, {})).toBe(2);
+    // A name, two rows whose cost is wrong and one whose value is.
+    expect(thingsToSettle(reading, {})).toBe(3);
   });
 
   it('counts what a row must give one of as asked, once one of them is asked for', () => {
@@ -868,5 +871,16 @@ describe('what a record must say', () => {
     expect(oneOfWords('quarter', ['investmentNumber', 'company'])).toBe(
       'Investment number or Company',
     );
+  });
+});
+
+describe('the currency an amount of a record is in', () => {
+  it.each([
+    ['the one of the record', { currency: 'EUR' }, 'EUR'],
+    ['the one named beside the amount a client may commit', { inCurrency: 'GBP' }, 'GBP'],
+    ['the one a client reports in, for the sizes it commits', { reportingCurrency: 'CHF' }, 'CHF'],
+    ['not known where nothing says it', { currency: null }, null],
+  ])('is %s', (_, values, currency) => {
+    expect(currencyOf({ values })).toBe(currency);
   });
 });

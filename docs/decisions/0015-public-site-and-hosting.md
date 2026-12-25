@@ -103,3 +103,11 @@ While the site was being built, the owner connected this repository to the host'
 - Spend nothing at all on branches: Settings, Build, Branch control, "Enable Preview Builds" off. The builds of `main` alone take about five minutes each and fit the free plan many times over.
 
 **Set aside.** Publishing from GitHub Actions: it needs a key of the host among this repository's secrets, and it would be a second way to publish beside the one there is. It stays open to the owner.
+
+## Amendment, 2026-12-24: the paid plan of the host
+
+The owner took the host's paid plan ("Just upgraded", 2026-12-24, 01:43 UTC): from 5 US dollars a month for the account, 6,000 build minutes a month and six builds at once, then half a US cent for each further minute (its pages "Limits & pricing" and "Pricing", read that day). It was their decision, as every paid connector or licence is (CLAUDE.md, section 4).
+
+What stays as it is: the builds of branches still end before anything is installed, since they publish nothing and a minute past the allowance costs money now; publishing from GitHub Actions stays set aside.
+
+What it changes for the private store (decision 0041, D3): one store holds 10 GB on this plan and held 1 GB on the free one, and the first 5 GB are in its price, then 0.20 US dollars for each further GB a month (the host's pages "Limits" and "Pricing" for Durable Objects, read 2026-12-24). So the papers a team keeps have room for 4 GB and no longer for 450 MB, which fifty funds and companies fill in four and a half months (four reports of 5 MB and eight notices of 0.5 MB a year each). Together with every version of the book that is always kept this stays inside the 5 GB, so it costs nothing more. Set aside: more than that, which would cost money without anyone having decided so. What follows from it: the account stays on the paid plan. On the free one a store with more than 1 GB takes no write any more, and a sign-in is one.

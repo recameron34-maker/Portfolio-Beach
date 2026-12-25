@@ -235,6 +235,13 @@
   outline: none;
 }
 
+/* What taking something back would do stands apart from the words over it, and the command from
+   what it would do. */
+.pb-book-take-back,
+.pb-book-take-back > .pb-actions {
+  margin-top: var(--pb-space-4);
+}
+
 /* A question: its words, its answer, and whether it is settled, each in a column of its own. */
 .pb-book-question {
   display: grid;
@@ -286,6 +293,20 @@
 .pb-book-asked > .pb-btn-quiet {
   margin-inline-start: calc(-1 * var(--pb-space-2));
 }
+/* Names that are nearly the same: the two of them, then the answer for this pair alone. */
+.pb-book-pairs > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--pb-space-1) var(--pb-space-3);
+}
+.pb-book-pairs > li > span {
+  flex: 1 1 30ch;
+  min-width: 0;
+}
+.pb-book-pairs > li:focus {
+  outline: none;
+}
 .pb-book-question-answer > * {
   justify-self: start;
 }
@@ -300,6 +321,51 @@
   display: block;
   margin-bottom: var(--pb-space-1);
   font-size: var(--pb-text-md);
+}
+.pb-book-waits {
+  max-width: 72ch;
+  margin: 0 0 var(--pb-space-3);
+}
+.pb-book-next {
+  margin: 0 0 var(--pb-space-5);
+}
+.pb-book-settle-lead {
+  max-width: 72ch;
+  margin: 0 0 var(--pb-space-3);
+}
+/* The kinds of record in their groups: each opens with its name on the quiet surface. */
+.pb-record-kinds .pb-group-row > th,
+.pb-record-kinds tbody tr.pb-group-row:hover > th {
+  padding: var(--pb-cell-py) var(--pb-space-2);
+  background: var(--pb-surface-2);
+  border-bottom: 1px solid var(--pb-hairline);
+  text-align: left;
+}
+/* What is only looked at to check a large file, behind one line. */
+.pb-fold {
+  margin-top: var(--pb-space-5);
+  padding-top: var(--pb-space-3);
+  border-top: 1px solid var(--pb-hairline);
+}
+.pb-fold > summary {
+  padding-block: var(--pb-space-1);
+  border-radius: var(--pb-radius);
+  cursor: pointer;
+}
+.pb-fold > summary:hover {
+  background: var(--pb-primary-tint-8);
+}
+.pb-fold-title {
+  margin-inline: var(--pb-space-1) var(--pb-space-3);
+  font-weight: 600;
+}
+/* The sheets of a large file, one line under the other like the lines of a list. */
+.pb-fold-sheet {
+  margin-top: 0;
+  padding-block: var(--pb-space-1);
+}
+.pb-fold-sheet[open] {
+  padding-bottom: var(--pb-space-4);
 }
 /* Several reasons why rows cannot be added, a line each. */
 .pb-book-reasons {
@@ -459,6 +525,11 @@
 }
 .pb-book-row-what {
   min-width: 24ch;
+}
+/* Words somebody wrote, beside figures and days: they wrap, and never into a column of single words. */
+.pb-book-words {
+  min-width: 14ch;
+  max-width: 48ch;
 }
 /* A row's name opens what it holds: a link in looks, a button in fact, since the panel is on this
    page. It wraps like the text it is. */
@@ -806,8 +877,10 @@
 .pb-book-values.is-paper th[scope='row'] {
   width: 28%;
 }
+/* A figure in them stays in one piece: on a narrow phone the table scrolls in its frame instead. */
 .pb-book-values.is-paper .pb-book-values-cell {
   width: 42%;
+  overflow-wrap: break-word;
 }
 .pb-book-only {
   margin: 0 0 var(--pb-space-2);
@@ -982,6 +1055,56 @@
   }
 }
 
+/* ---- Two records that may be one ---- */
+
+/* What is said, and what each of the two says of it: both have the same room. */
+.pb-pair {
+  min-width: 520px;
+  table-layout: fixed;
+}
+.pb-pair th[scope='row'],
+.pb-pair thead td {
+  width: 22%;
+}
+.pb-pair th[scope='row'] {
+  font-weight: 500;
+  color: var(--pb-muted-strong);
+}
+/* Two classes: the heading of a table keeps its words on one line, and here it holds a name. */
+.pb-table.pb-pair :is(th, td) {
+  vertical-align: top;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.pb-pair-choices {
+  display: grid;
+  gap: var(--pb-space-4);
+  max-width: 72ch;
+  margin-bottom: var(--pb-space-4);
+}
+.pb-pair-choose {
+  display: grid;
+  grid-template-columns: 180px minmax(0, 1fr) minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--pb-space-3) var(--pb-space-4);
+}
+.pb-pair-choose :is(.fui-Dropdown, .fui-Combobox) {
+  width: 100%;
+  min-width: 0;
+}
+/* The button stands on the line of the fields, not of their labels. */
+.pb-pair-choose > .pb-actions {
+  padding-top: calc(var(--pb-text-md-lh, 20px) + var(--pb-space-1));
+}
+@media (max-width: 900px) {
+  .pb-pair-choose {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .pb-pair-choose > .pb-actions {
+    padding-top: 0;
+  }
+}
+
 /* ---- Start here, on Home while nothing is on record ---- */
 .pb-start-lead {
   max-width: 72ch;
@@ -1007,6 +1130,13 @@
 }
 .pb-book-means dd {
   margin: 0;
+}
+/* Where a record came from, under its form. The link at the head of the panel leads here. */
+.pb-book-origins {
+  margin-top: var(--pb-space-6);
+}
+.pb-book-origins:focus {
+  outline: none;
 }
 /* Numbered, because the order is what the list says. The names share one column on a wide screen. */
 .pb-start-list {

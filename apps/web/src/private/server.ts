@@ -27,6 +27,30 @@ const firmLogo = z.object({
 });
 export type FirmLogo = z.infer<typeof firmLogo>;
 const logoAnswer = z.object({ logo: firmLogo.nullable() });
+const keptAnswer = z.object({ sha: z.string() });
+
+/** The file that logos of sponsors and companies are looked up in, and what people said of single ones. */
+const logos = z.object({
+  library: firmLogo.nullable(),
+  picks: z.array(
+    z.object({
+      /** What it is the name of, and the name as it is compared (logo-match.ts). */
+      record: z.string(),
+      /** A piece of a kept file; null when the name has no logo, because a person said so. */
+      picture: z.string().nullable(),
+      at: z.number(),
+      by: z.string(),
+    }),
+  ),
+  /** Goes up with every change. */
+  changed: z.number(),
+});
+export type Logos = z.infer<typeof logos>;
+/** What a person says of a name: a picture, none, or nothing any more. */
+export interface LogoSaid {
+  record: string;
+  picture?: string | null;
+}
 
 const portalState = z.object({
   seat: z.object({
@@ -40,6 +64,8 @@ const portalState = z.object({
   book: savedBook.nullable(),
   /** Just after a release the store can still be the version before, which knows of no logo. */
   logo: firmLogo.nullable().default(null),
+  /** The number of changes to the logos of sponsors and companies. */
+  logos: z.number().default(0),
 });
 export type PortalState = z.infer<typeof portalState>;
 
@@ -98,8 +124,8 @@ export class SignedOutError extends Error {
 }
 /** No answer, or a store that cannot answer just now: worth trying again by itself. */
 export class UnreachableError extends Error {
-  constructor(message = 'The private store does not answer.') {
-    super(message);
+  constructor(message = 'The private store does not answer.', options?: ErrorOptions) {
+    super(message, options);
     this.name = 'UnreachableError';
   }
 }
@@ -112,6 +138,32 @@ export class RefusedError extends Error {
 }
 
 const refusal = z.object({ error: z.string().min(1) });
+
+/** The longest the page waits for an answer: without a limit, one that hangs would look like saving. */
+export const ANSWER_MS = 30_000;
+/** A book on its way to this computer. */
+const BOOK_MS = 180_000;
+/** The longest a save of so many bytes may take: a slow line has its time, one that hangs has not. */
+export const saveWithin = (bytes: number): number =>
+  Math.min(600_000, 45_000 + Math.ceil(bytes / 25));
+
+/** Why a request came to nothing: no connection, or no answer in time. */
+const silence = (error: unknown): UnreachableError =>
+  new UnreachableError(
+    error instanceof DOMException && error.name === 'TimeoutError'
+      ? 'The private store did not answer in time.'
+      : undefined,
+  );
+/**
+ * The store always answers in its own form: anything else comes from something on the way to it. A
+ * gateway that says 502 or the like did not reach it either.
+ */
+const notTheStore = (status: number): UnreachableError =>
+  new UnreachableError(
+    status >= 500
+      ? undefined
+      : `Something between this browser and the private store answered in its place (status ${String(status)}).`,
+  );
 
 /** A note as a header carries it: 200 characters at most, and none of them half a one. */
 const noteHeader = (note: string): string =>
@@ -150,28 +202,41 @@ export class PrivateServer {
     return `${this.area}portal`;
   }
 
-  private async ask(path: string, init: RequestInit = {}, accepted = [200]): Promise<Response> {
+  /** The time limit holds for the whole answer, its body too. */
+  private async ask(
+    path: string,
+    init: RequestInit = {},
+    accepted = [200],
+    within = ANSWER_MS,
+  ): Promise<Response> {
+    const signal = AbortSignal.timeout(within);
     let answer: Response;
     try {
-      answer = await this.send(this.area + path, { cache: 'no-store', ...init });
-    } catch {
-      throw new UnreachableError();
+      answer = await this.send(this.area + path, { cache: 'no-store', signal, ...init });
+    } catch (error) {
+      throw silence(error);
     }
     if (accepted.includes(answer.status)) return answer;
     if (answer.status === 401) throw new SignedOutError();
-    let said: string | undefined;
+    let said: string;
     try {
       said = refusal.parse(await answer.json()).error;
     } catch {
-      // The answer is not one of the store's own (a gateway's page): the status says enough.
+      throw notTheStore(answer.status);
     }
     if (answer.status >= 500 && answer.status !== 507) throw new UnreachableError(said);
     if (answer.status === 429) throw new UnreachableError(said);
-    throw new RefusedError(said ?? 'The private store refused this.');
+    throw new RefusedError(said);
   }
   private async read<T>(answer: Response, shape: z.ZodType<T>): Promise<T> {
+    let body: unknown;
     try {
-      return shape.parse(await answer.json());
+      body = await answer.json();
+    } catch (error) {
+      throw error instanceof SyntaxError ? notTheStore(answer.status) : silence(error);
+    }
+    try {
+      return shape.parse(body);
     } catch {
       throw new UnreachableError('The private store gave an answer this page cannot read.');
     }
@@ -205,12 +270,58 @@ export class PrivateServer {
   }
   /** Gives the store the firm's logo, or takes it away (the owner). Resolves to the one it has now. */
   async changeLogo(picture: Blob | null): Promise<FirmLogo | null> {
-    const answer = await this.ask(picture === null ? 'logo/remove' : 'logo', {
-      method: 'POST',
-      headers: this.from(),
-      body: picture,
-    });
+    const answer = await this.ask(
+      picture === null ? 'logo/remove' : 'logo',
+      { method: 'POST', headers: this.from(), body: picture },
+      [200],
+      saveWithin(picture?.size ?? 0),
+    );
     return (await this.read(answer, logoAnswer)).logo;
+  }
+
+  async logos(): Promise<Logos> {
+    return this.read(await this.ask('logos'), logos);
+  }
+  /** Keeps a file, by its content. Resolves to the name it has in the store. */
+  async keep(bytes: Uint8Array): Promise<string> {
+    const digest = await crypto.subtle.digest('SHA-256', bytes as Uint8Array<ArrayBuffer>);
+    const sha = [...new Uint8Array(digest)]
+      .map((one) => one.toString(16).padStart(2, '0'))
+      .join('');
+    const answer = await this.ask(
+      `files/${sha}`,
+      { method: 'PUT', headers: this.from(), body: bytes as BodyInit },
+      [200],
+      saveWithin(bytes.length),
+    );
+    return (await this.read(answer, keptAnswer)).sha;
+  }
+  /** Gives the store the file that logos are looked up in, in the place of the one before it. */
+  async giveLogos(bytes: Uint8Array): Promise<Logos> {
+    const sha = await this.keep(bytes);
+    return this.read(await this.post('logos/library', { sha }), logos);
+  }
+  async pickLogos(picks: readonly LogoSaid[]): Promise<Logos> {
+    return this.read(await this.post('logos/picks', { picks }), logos);
+  }
+  /** Pieces of kept files, each by its name: the file, where it begins, how long it is. */
+  async pieces(names: readonly string[]): Promise<Uint8Array[]> {
+    const answer = await this.post('logos/pieces', { pieces: names });
+    let bytes: Uint8Array;
+    try {
+      bytes = new Uint8Array(await answer.arrayBuffer());
+    } catch (error) {
+      throw silence(error);
+    }
+    let at = 0;
+    const read = names.map((name) => {
+      const from = at;
+      at += Number(name.split('.')[2]);
+      return bytes.slice(from, at);
+    });
+    if (at !== bytes.length)
+      throw new UnreachableError('The pictures did not arrive whole from the private store.');
+    return read;
   }
 
   /** The newest book, or null when nothing was ever saved. A named version is for people who may save. */
@@ -219,6 +330,7 @@ export class PrivateServer {
       version === undefined ? 'book' : `book?version=${String(version)}`,
       {},
       [200, 204],
+      BOOK_MS,
     );
     if (answer.status === 204) return null;
     let book: SavedBook;
@@ -232,8 +344,8 @@ export class PrivateServer {
     let bytes: Uint8Array;
     try {
       bytes = new Uint8Array(await answer.arrayBuffer());
-    } catch {
-      throw new UnreachableError();
+    } catch (error) {
+      throw silence(error);
     }
     if (bytes.length !== book.bytes)
       throw new UnreachableError('The book did not arrive whole from the private store.');
@@ -255,6 +367,7 @@ export class PrivateServer {
         body: bytes as BodyInit,
       },
       [200, 409],
+      saveWithin(bytes.length),
     );
     return this.read(answer, saveAnswer);
   }
@@ -293,6 +406,9 @@ export class PrivateServer {
   }
   async rename(alias: string): Promise<void> {
     await this.post('rename', { alias });
+  }
+  async nameFirm(organization: string): Promise<void> {
+    await this.post('rename', { organization });
   }
   async activity(): Promise<ActivityEvent[]> {
     return (await this.read(await this.ask('activity'), activity)).events;

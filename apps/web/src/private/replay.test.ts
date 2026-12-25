@@ -127,6 +127,9 @@ describe('the records a request decides about', () => {
     expect(decidesOn(request('PUT', '/api/v1/committee', { memberIds: [A] }))).toEqual([
       '/api/v1/committee',
     ]);
+    // Whether two records are one is decided about the two of them.
+    const pair = `/api/v1/book/doubles/sponsor/${A}/${B}`;
+    expect(decidesOn(request('POST', `${pair}/commands`, { command: 'ask' }))).toEqual([pair]);
   });
 
   it('can be read at that address for every route that decides, or its page names the version', () => {

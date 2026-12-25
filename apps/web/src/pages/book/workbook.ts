@@ -1,3 +1,4 @@
+import { isRelationKind } from '@pb/contracts';
 import type { BookKind, BookRecord } from '@pb/contracts';
 import { BOOK_KIND_ORDER, BOOK_KIND_SPECS, entryHeading, laterColumnsOf } from '@pb/validation';
 import type { BookField, LaterColumn } from '@pb/validation';
@@ -23,7 +24,7 @@ import { fieldWords } from './missing-words.js';
 
 type OnRecord = Readonly<Partial<Record<BookKind, readonly BookRecord[]>>>;
 
-type NumberStyle = 'money' | 'percent' | 'integer';
+type NumberStyle = 'money' | 'percent' | 'integer' | 'plain';
 
 const NUMBER_STYLES: Partial<Record<BookField['type'], NumberStyle>> = {
   amount: 'money',
@@ -33,11 +34,22 @@ const NUMBER_STYLES: Partial<Record<BookField['type'], NumberStyle>> = {
   count: 'integer',
 };
 
-/** How a field's figures stand in a cell; none for words, and for a ratio, which reads "2:1". */
+/**
+ * How a field's figures stand in a cell; none for words, and for a ratio, which reads "2:1". An
+ * exchange rate shows every digit it has: to the cent, 1.0832 would read as 1.08.
+ */
 function styleOf({ type, counts }: BookField): NumberStyle | undefined {
   if (type !== 'quantity') return NUMBER_STYLES[type];
-  if (counts === 'ratio') return undefined;
-  return counts === 'price' ? 'money' : 'integer';
+  switch (counts) {
+    case 'ratio':
+      return undefined;
+    case 'price':
+      return 'money';
+    case 'rate':
+      return 'plain';
+    case undefined:
+      return 'integer';
+  }
 }
 
 /**
@@ -59,7 +71,11 @@ function cellOf(field: BookField, value: string | null): StyledCell {
 }
 
 /** Fields that workbook has no column for. A sheet gets one where a record of it holds such a field. */
-const NOT_ASKED: Readonly<Partial<Record<BookKind, readonly string[]>>> = { deal: ['note'] };
+const NOT_ASKED: Readonly<Partial<Record<BookKind, readonly string[]>>> = {
+  deal: ['note'],
+  // What investor relations knows of a client has a workbook of its own (decision 0041 D40).
+  client: BOOK_KIND_SPECS.client.fields.flatMap(({ key }) => (key === 'client' ? [] : key)),
+};
 /** Six digits of a colour of the brand, as a workbook writes them. */
 const ink = (hex: string): string => hex.slice(1).toUpperCase();
 /** How much a heading is needed, in the colours of the brand (docs/06). */
@@ -184,8 +200,9 @@ export const bookSheets = (
   onRecord: OnRecord,
   kinds: readonly BookKind[] = BOOK_KIND_ORDER,
 ): StyledSheetInput[] =>
-  kinds.map((kind) => {
+  kinds.flatMap((kind) => {
     const records = onRecord[kind] ?? [];
+    if (records.length === 0 && isRelationKind(kind)) return [];
     const fields = fieldsGiven(kind, records);
     return sheetOfKind(
       kind,
@@ -197,7 +214,7 @@ export const bookSheets = (
 /** The file: a sheet in front says what it is, which the reader leaves out when it comes back. */
 const written = (sheets: readonly StyledSheetInput[], facts: FileFacts): Uint8Array =>
   writeTableWorkbook({
-    sheets: [aboutSheet({ ...facts, ownCurrencies: true }), ...sheets],
+    sheets: [aboutSheet({ ...facts, amounts: 'each in its own' }), ...sheets],
     headings: HEADING_SHADES,
   });
 

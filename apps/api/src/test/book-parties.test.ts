@@ -402,7 +402,7 @@ describe('a form', () => {
     const refused = problemDetails.parse(
       (
         await ops
-          .post('entries', { kind: 'vehicle', values: { vintage: '1066', currency: 'EUR' } })
+          .post('entries', { kind: 'vehicle', values: { vintage: '1066', currency: 'EURO' } })
           .expect(400)
       ).body,
     );

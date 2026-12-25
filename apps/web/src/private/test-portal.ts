@@ -6,6 +6,8 @@ import { RefusedError, SignedOutError, UnreachableError } from './server.js';
 import type {
   EarlierBook,
   FirmLogo,
+  Logos,
+  LogoSaid,
   PortalState,
   SavedBook,
   SaveAnswer,
@@ -197,10 +199,15 @@ export class SmallStore {
   seat: PortalState['seat'] = { id: 'seat-1', name: 'Alex Example', role: 'editor' };
   signedIn = true;
   reachable = true;
+  /** False: every question is answered, and no save gets through. */
+  takesSaves = true;
   /** The next save is kept but its answer never arrives. */
   loseNextAnswer = false;
   refusal: Error | null = null;
   logo: FirmLogo | null = null;
+  /** The logos of sponsors and companies, and the files they lie in. */
+  logosNow: Logos = { library: null, picks: [], changed: 0 };
+  readonly files = new Map<string, Uint8Array>();
   /** Runs once, just before the next save is read: what someone else does in that moment. */
   meanwhile: (() => void) | null = null;
   saves = 0;
@@ -230,9 +237,9 @@ export class SmallStore {
   }
   /** Someone else's save, as another person's page would send it. */
   saveAs(by: string, things: Partial<Thing>[]): void {
-    this.keep(by, encode(things.map((thing) => ({ of: null, version: 1, ...thing }))), '');
+    this.keepBook(by, encode(things.map((thing) => ({ of: null, version: 1, ...thing }))), '');
   }
-  private keep(by: string, bytes: Uint8Array, note: string): SavedBook {
+  private keepBook(by: string, bytes: Uint8Array, note: string): SavedBook {
     const base = this.newest?.version ?? 0;
     const book = { version: base + 1, base, at: 1_000 + base, by, note, bytes: bytes.length };
     this.kept.push({ book, bytes });
@@ -252,6 +259,7 @@ export class SmallStore {
       remaining: 3_600_000,
       book: this.newest,
       logo: this.logo,
+      logos: this.logosNow.changed,
     });
   }
   logoUrl({ sha }: FirmLogo): string {
@@ -266,6 +274,59 @@ export class SmallStore {
         : { sha: `of ${picture.name}`, at: 1_000, by: this.seat.name, bytes: picture.size };
     return Promise.resolve(this.logo);
   }
+  /** Keeps a file under a name of its own, without a check that it is its content. */
+  keep(bytes: Uint8Array): Promise<string> {
+    this.ready();
+    if (this.refusal !== null) return Promise.reject(this.refusal);
+    const sha = String(this.files.size + 1).padStart(64, 'a');
+    this.files.set(sha, bytes);
+    return Promise.resolve(sha);
+  }
+  private changeLogos(change: Partial<Logos>): Logos {
+    this.logosNow = { ...this.logosNow, ...change, changed: this.logosNow.changed + 1 };
+    return this.logosNow;
+  }
+  /** The file of logos somebody gave before. */
+  keepLogos(bytes: Uint8Array): void {
+    const sha = 'b'.repeat(64);
+    this.files.set(sha, bytes);
+    const given = { sha, bytes: bytes.length, at: 1_000, by: this.seat.name };
+    this.changeLogos({ library: given });
+  }
+  async logos(): Promise<Logos> {
+    this.ready();
+    return Promise.resolve(this.logosNow);
+  }
+  async giveLogos(bytes: Uint8Array): Promise<Logos> {
+    const sha = await this.keep(bytes);
+    const given = { sha, bytes: bytes.length, at: 1_000, by: this.seat.name };
+    return this.changeLogos({ library: given });
+  }
+  async pickLogos(said: readonly LogoSaid[]): Promise<Logos> {
+    this.ready();
+    if (this.refusal !== null) throw this.refusal;
+    const names = new Set(said.map(({ record }) => record));
+    const by = { at: 1_000, by: this.seat.name };
+    const picks = [
+      ...this.logosNow.picks.filter(({ record }) => !names.has(record)),
+      ...said.flatMap(({ record, picture }) =>
+        picture === undefined ? [] : [{ record, picture, ...by }],
+      ),
+    ];
+    return Promise.resolve(this.changeLogos({ picks }));
+  }
+  async pieces(names: readonly string[]): Promise<Uint8Array[]> {
+    this.ready();
+    return Promise.resolve(
+      names.map((name) => {
+        const [sha = '', from, length] = name.split('.');
+        const at = Number(from);
+        const cut = this.files.get(sha)?.slice(at, at + Number(length));
+        if (cut?.length !== Number(length)) throw new RefusedError('That piece is not there.');
+        return cut;
+      }),
+    );
+  }
   async open(version?: number): Promise<{ book: SavedBook; bytes: Uint8Array } | null> {
     this.asked.push('book');
     this.ready();
@@ -277,6 +338,7 @@ export class SmallStore {
   }
   async save(base: number, bytes: Uint8Array, note: string): Promise<SaveAnswer> {
     this.ready();
+    if (!this.takesSaves) throw new UnreachableError();
     if (this.refusal !== null) throw this.refusal;
     this.saves += 1;
     await Promise.resolve();
@@ -293,7 +355,7 @@ export class SmallStore {
       );
       return { saved: same?.book ?? null, newest: this.newest };
     }
-    const saved = this.keep(this.seat.name, bytes, note);
+    const saved = this.keepBook(this.seat.name, bytes, note);
     if (this.loseNextAnswer) {
       this.loseNextAnswer = false;
       throw new UnreachableError();
@@ -304,7 +366,7 @@ export class SmallStore {
     this.ready();
     if (base !== this.newest?.version) return { saved: null, newest: this.newest };
     const { bytes } = this.kept.find(({ book }) => book.version === version)!;
-    const saved = this.keep(this.seat.name, bytes, `Went back to version ${String(version)}`);
+    const saved = this.keepBook(this.seat.name, bytes, `Went back to version ${String(version)}`);
     return Promise.resolve({ saved, newest: saved });
   }
   async earlier(): Promise<EarlierBook> {

@@ -165,5 +165,5 @@ export function totalsSheets(fileName: string, now: TotalsNow): StyledSheetInput
 
 export const totalsWorkbook = (fileName: string, now: TotalsNow, facts: FileFacts): Uint8Array =>
   writeTableWorkbook({
-    sheets: [aboutSheet({ ...facts, ownCurrencies: true }), ...totalsSheets(fileName, now)],
+    sheets: [aboutSheet({ ...facts, amounts: 'each in its own' }), ...totalsSheets(fileName, now)],
   });

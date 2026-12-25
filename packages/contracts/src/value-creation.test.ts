@@ -353,10 +353,12 @@ describe('value creation contracts', () => {
       'no_entry_snapshot',
       'entry_snapshot_forward_dated',
       'no_current_quarter',
+      'other_currency',
       'missing_figures',
       'non_positive_ebitda',
       'non_positive_entry_equity',
       'no_gain',
+      'no_rate',
     ]);
     // The one list the calculation library orders its roll-up by.
     expect(valueCreationReason.options).toEqual([...VALUE_CREATION_REASONS]);

@@ -36,7 +36,7 @@ const match = schema.conflictMatch;
 const restricted = schema.restrictedName;
 const checker = alias(schema.appUser, 'conflict_checker');
 
-/** Who reads the register of restricted names (migration 0102, pb.restricted_name_readable). */
+/** Who reads the register of restricted names (migration 0108, pb.restricted_name_readable). */
 const READS_RESTRICTED: readonly string[] = ['approver', 'auditor', 'service'];
 
 type Matched = ConflictMatch['matched'];

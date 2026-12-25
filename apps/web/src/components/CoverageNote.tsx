@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import type { PooledMetrics } from '@pb/contracts';
+import { useAmounts } from '../lib/amounts.js';
 import { coverageNotes } from '../lib/value-words.js';
 
 /**
@@ -16,7 +17,8 @@ export function CoverageNote({
   metrics: Pick<PooledMetrics, 'count' | 'coverage' | 'invested'>;
   irr?: boolean;
 }): ReactNode {
-  const notes = coverageNotes(metrics, irr);
+  const { words } = useAmounts();
+  const notes = coverageNotes(metrics, irr).map(words);
   return notes.length === 0 ? null : (
     <p className="pb-meta pb-tiles-note" data-testid="coverage-note">
       {notes.join(' ')} <Link to="/data/missing">See what is missing</Link>.

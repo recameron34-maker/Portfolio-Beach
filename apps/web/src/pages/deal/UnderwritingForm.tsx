@@ -7,7 +7,8 @@ import { previewMode } from '../../app/env.js';
 import { documentsOfQuery } from '../../app/queries.js';
 import { TableWrap } from '../../components/TableWrap.js';
 import { KeyValueTable, NumCell, SimulatedBadge } from '../../components/ui.js';
-import { formatDate, MISSING } from '../../lib/format.js';
+import { useAmounts } from '../../lib/amounts.js';
+import { formatDate, inItsCurrency, MISSING } from '../../lib/format.js';
 import { AddFile } from '../documents/AddFile.js';
 import type { FileSaid } from '../documents/AddFile.js';
 import { addedLine } from '../documents/documents.js';
@@ -17,6 +18,7 @@ import {
   documentHint,
   filledRows,
   formatDollars,
+  millionsOf,
   formatRatePct,
   ISO_DATE,
   planGapNote,
@@ -59,6 +61,7 @@ function Review({
   form,
   title,
   body,
+  currency,
   documentName,
   heading,
   busy,
@@ -68,6 +71,8 @@ function Review({
   form: CaseForm;
   title: string;
   body: UnderwritingCaseBody;
+  /** What its figures are in. */
+  currency: string;
   documentName: string | null;
   /** The heading of the step, which takes focus when the step is shown. */
   heading: RefObject<HTMLHeadingElement | null>;
@@ -86,6 +91,9 @@ function Review({
           .filter((part): part is string => part !== null && part !== undefined)
           .join(', ');
   const loan = form === 'credit';
+  const inFull = (value: string | null): string =>
+    inItsCurrency(formatDollars(value) ?? MISSING, currency);
+  const kept = currency === 'USD' ? 'dollars' : currency;
   const points = body.points ?? [];
   const gap = planGapNote(form, { plannedExitDate: body.plannedExitDate, points });
   return (
@@ -131,8 +139,8 @@ function Review({
       />
       {points.length === 0 ? null : (
         <div className="pb-deal-gap">
-          <TableWrap label="Plan as it will be saved, in dollars" file={{ none: 'a form' }}>
-            <table className="pb-table" aria-label="Plan as it will be saved, in dollars">
+          <TableWrap label={`Plan as it will be saved, in ${kept}`} file={{ none: 'a form' }}>
+            <table className="pb-table" aria-label={`Plan as it will be saved, in ${kept}`}>
               <thead>
                 <tr>
                   <th>Twelve months ending</th>
@@ -145,9 +153,9 @@ function Review({
                 {points.map((p) => (
                   <tr key={p.periodEnd}>
                     <td className="pb-nowrap">{formatDate(p.periodEnd)}</td>
-                    <NumCell>{formatDollars(p.revenueLtm) ?? MISSING}</NumCell>
-                    <NumCell>{formatDollars(p.ebitdaLtm) ?? MISSING}</NumCell>
-                    <NumCell>{formatDollars(p.netDebt) ?? MISSING}</NumCell>
+                    <NumCell>{inFull(p.revenueLtm)}</NumCell>
+                    <NumCell>{inFull(p.ebitdaLtm)}</NumCell>
+                    <NumCell>{inFull(p.netDebt)}</NumCell>
                   </tr>
                 ))}
               </tbody>
@@ -159,7 +167,7 @@ function Review({
       <p className="pb-meta pb-deal-note">
         {loan
           ? 'Saving records a draft: a second person confirms it before the loan is compared with it.'
-          : 'The form takes US$ millions and the plan is kept in dollars. Saving records a draft: a second person confirms it before the position is compared with it.'}
+          : `The form takes ${millionsOf(currency)} and the plan is kept in ${kept}. Saving records a draft: a second person confirms it before the position is compared with it.`}
       </p>
       <div className="pb-deal-actions">
         <Button appearance="primary" size="small" disabled={busy} onClick={onSave}>
@@ -176,7 +184,7 @@ function Review({
 
 /**
  * The form the deal team records a base case with: the case date, the planned exit and its
- * multiple, the underwritten gross MOIC and IRR, the plan date by date in US$ millions, and
+ * multiple, the underwritten gross MOIC and IRR, the plan date by date in millions, and
  * where the figures come from. A loan has no plan and no exit multiple: its form takes the
  * expected repayment, the underwritten yield and the loss rate beside the MOIC and the IRR. It
  * saves a Draft, new or in place of the one being edited, after showing every figure back in
@@ -186,6 +194,7 @@ function Review({
 export function UnderwritingForm({
   investmentId,
   form = 'equity',
+  currency,
   title,
   initial,
   editing,
@@ -198,6 +207,8 @@ export function UnderwritingForm({
   investmentId: string;
   /** What the position holds: a plan and exit terms, or a loan's yield and loss rate. */
   form?: CaseForm;
+  /** The currency of the case it changes; a first case is in that of its position. */
+  currency?: string | undefined;
   title: string;
   initial: CaseDraft;
   /** The Draft this form replaces, with the row version it was opened on; left out for a new Draft. */
@@ -233,7 +244,10 @@ export function UnderwritingForm({
     heading.current?.focus();
   }, [inReview]);
   const loan = form === 'credit';
-  const checked = bodyOf(draft, { needsReason, form });
+  const position = useAmounts().currency;
+  const figures = currency ?? position;
+  const millions = millionsOf(figures);
+  const checked = bodyOf(draft, { needsReason, form, currency: { figures, position } });
   const errors: DraftErrors = asked && !checked.ok ? checked.errors : {};
   const listed = documents.data?.items ?? [];
   const chosen = [...listed, ...(added === null ? [] : [added])].find(
@@ -249,6 +263,7 @@ export function UnderwritingForm({
         form={form}
         title={title}
         body={reviewing}
+        currency={figures}
         documentName={documentName}
         heading={heading}
         busy={save.isPending}
@@ -390,8 +405,8 @@ export function UnderwritingForm({
 
       {loan ? null : (
         <>
-          <TableWrap label="Plan, in US$ millions" file={{ none: 'a form' }}>
-            <table className="pb-table pb-deal-plan-form" aria-label="Plan, in US$ millions">
+          <TableWrap label={`Plan, in ${millions}`} file={{ none: 'a form' }}>
+            <table className="pb-table pb-deal-plan-form" aria-label={`Plan, in ${millions}`}>
               <thead>
                 <tr>
                   <th>Twelve months ending</th>
@@ -432,7 +447,7 @@ export function UnderwritingForm({
                         <Input
                           className="pb-deal-plan-input"
                           inputMode="decimal"
-                          aria-label={`${label} in US$ millions, plan date ${i + 1}`}
+                          aria-label={`${label} in ${millions}, plan date ${i + 1}`}
                           aria-invalid={
                             errors[`rows.${i}.${key}`] !== undefined ||
                             errors[`rows.${i}.figures`] !== undefined
@@ -488,9 +503,9 @@ export function UnderwritingForm({
             </Button>
           </div>
           <p className="pb-meta pb-deal-note">
-            Figures in US$ millions: 200 is $200,000,000. Revenue and EBITDA are the twelve months
-            ending on the date, net debt is at the date; net cash is a net debt below zero. Leave
-            empty what the plan does not give, the planned exit too.
+            {`Figures in ${millions}: 200 is ${inItsCurrency('$200,000,000', figures)}. `}Revenue
+            and EBITDA are the twelve months ending on the date, net debt is at the date; net cash
+            is a net debt below zero. Leave empty what the plan does not give, the planned exit too.
           </p>
         </>
       )}

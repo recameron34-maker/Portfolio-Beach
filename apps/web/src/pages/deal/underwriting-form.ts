@@ -83,9 +83,9 @@ export function emptyDraft(): CaseDraft {
   };
 }
 
-/** Dollars as the millions a person types: "200000000.00" is "200". Exact; null is an empty field. */
-const millionsOf = (dollars: string | null): string =>
-  dollars === null ? '' : D(dollars).div(1_000_000).toFixed();
+/** An amount as the millions a person types: "200000000.00" is "200". Exact; null is an empty field. */
+const inMillions = (amount: string | null): string =>
+  amount === null ? '' : D(amount).div(1_000_000).toFixed();
 
 /** A stored figure without the zeros its column pads it with: "11.000000" is "11". */
 const plain = (value: string | null): string => (value === null ? '' : D(value).toFixed());
@@ -105,9 +105,9 @@ export function draftOf(
 ): CaseDraft {
   const rows = version.points.map((p) => ({
     periodEnd: p.periodEnd,
-    revenue: millionsOf(p.revenueLtm),
-    ebitda: millionsOf(p.ebitdaLtm),
-    netDebt: millionsOf(p.netDebt),
+    revenue: inMillions(p.revenueLtm),
+    ebitda: inMillions(p.ebitdaLtm),
+    netDebt: inMillions(p.netDebt),
   }));
   if (rows.at(-1)?.periodEnd !== version.plannedExitDate) rows.push({ ...EMPTY_ROW });
   if (rows.length < 2) rows.unshift({ ...EMPTY_ROW });
@@ -141,7 +141,11 @@ const MULTIPLE = /^\d{1,6}(\.\d{1,6})?$/;
 /** A percent with up to six decimals, so the rate has no more than eight. */
 const PERCENT = /^-?\d{1,6}(\.\d{1,6})?$/;
 
-const AMOUNT_WORDS = 'Use digits with an optional decimal point, in US$ millions.';
+/** How the form names the millions it takes: those of the currency the case is kept in. */
+export const millionsOf = (currency: string): string =>
+  currency === 'USD' ? 'US$ millions' : `${currency} millions`;
+const amountWords = (currency: string): string =>
+  `Use digits with an optional decimal point, in ${millionsOf(currency)}.`;
 const NUMBER_WORDS = 'Use digits with an optional decimal point.';
 
 /** The millions typed as dollars with two decimals, exactly; null for an empty field. */
@@ -163,9 +167,15 @@ function dollarsOf(text: string): string | null | undefined {
  */
 export function bodyOf(
   draft: CaseDraft,
-  options: { needsReason: boolean; form?: CaseForm },
+  options: {
+    needsReason: boolean;
+    form?: CaseForm;
+    /** The currency of the figures, with that of the position: said where the two are not one. */
+    currency?: { figures: string; position: string };
+  },
 ): { ok: true; body: UnderwritingCaseBody } | { ok: false; errors: DraftErrors } {
   const loan = options.form === 'credit';
+  const { figures: currency, position } = options.currency ?? { figures: 'USD', position: 'USD' };
   const errors: Record<string, string> = {};
   const caseDate = draft.caseDate.trim();
   const plannedExitDate = draft.plannedExitDate.trim();
@@ -229,7 +239,7 @@ export function bodyOf(
     // A plan may stop before the exit: the row of the exit is then empty.
     if (bare && i === last) return;
     for (const key of ['revenue', 'ebitda', 'netDebt'] as const)
-      if (figures[key] === undefined) errors[`rows.${i}.${key}`] = AMOUNT_WORDS;
+      if (figures[key] === undefined) errors[`rows.${i}.${key}`] = amountWords(currency);
     if (bare) errors[`rows.${i}.figures`] = 'Give at least one of revenue, EBITDA and net debt.';
     if (revenue !== undefined && ebitda !== undefined && netDebt !== undefined)
       points.push({ periodEnd, revenueLtm: revenue, ebitdaLtm: ebitda, netDebt });
@@ -252,6 +262,7 @@ export function bodyOf(
 
   const note = draft.note.trim();
   const tail = {
+    ...(currency === position ? {} : { currency }),
     ...(note === '' ? {} : { note }),
     ...(options.needsReason ? { revisionReason } : {}),
     ...(sourceDocumentId === '' ? {} : { sourceDocumentId }),

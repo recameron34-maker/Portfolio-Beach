@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
+import { useAmounts } from '../../lib/amounts.js';
 import { ChartFigure } from './ChartFigure.js';
 import type { TooltipState } from './ChartFigure.js';
 import {
@@ -16,7 +17,7 @@ import {
   valueLabelPosition,
 } from './scale.js';
 import type { ValueKind } from './scale.js';
-import { useWidth } from './useWidth.js';
+import { drawn, useWidth } from './useWidth.js';
 
 export interface StackSegment {
   name: string;
@@ -64,11 +65,12 @@ export function StackedBars({
   summary: string;
   testId?: string | undefined;
 }): ReactNode {
-  const [ref, width, measured] = useWidth();
+  const { axis } = useAmounts();
+  const [ref, width, measured, scale] = useWidth();
   const [tooltip, setTooltip] = useState<TooltipState | null>(null);
   const totals = data.map((d) => d.segments.reduce((s, seg) => s + Math.max(0, seg.value), 0));
   const ticks = niceTicks(0, Math.max(0, ...totals), 4);
-  const tickText = axisLabels(ticks, kind);
+  const tickText = axis(axisLabels(ticks, kind));
   const hi = ticks[ticks.length - 1] ?? 1;
   const names = data.map((d) => d.label);
   const rows = barRows(width, names);
@@ -112,9 +114,7 @@ export function StackedBars({
       <div ref={ref} className="pb-chart-canvas">
         <svg
           className="pb-chart-svg"
-          width={width}
-          height={height}
-          viewBox={`0 0 ${width} ${height}`}
+          {...drawn(width, height, scale)}
           role="group"
           aria-label={title}
         >

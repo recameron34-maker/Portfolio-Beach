@@ -59,12 +59,12 @@ type Counts = (row: DraftRow) => boolean;
 
 /** What a record cannot be opened without: taken from any row that reads well, approved or not. */
 const NEEDED: Partial<Record<Entity['kind'], readonly string[]>> = {
-  vehicle: ['vehicleType'],
-  fund: ['sponsor'],
-  investment: ['sponsor', 'fund', 'dealType', 'entryDate'],
-  commitment: ['committed', 'commitmentDate'],
-  client_commitment: ['committed', 'commitmentDate'],
-  deal: ['dealType', 'receivedDate'],
+  vehicle: ['vehicleType', 'currency'],
+  fund: ['sponsor', 'currency'],
+  investment: ['sponsor', 'fund', 'dealType', 'entryDate', 'currency'],
+  commitment: ['committed', 'commitmentDate', 'currency'],
+  client_commitment: ['committed', 'commitmentDate', 'currency'],
+  deal: ['dealType', 'receivedDate', 'currency'],
 };
 
 const DEAL_TYPE_OF: Readonly<Record<string, string>> = {
@@ -431,18 +431,23 @@ function notStated(plan: Plan, row: DraftRow, what: string): Party {
 
 /* ---- What is said for the record ---- */
 
+/** The rows read in the currency of the book because nobody names one. Any other says so on its own row. */
 function currencyTaken(plan: Plan, rows: readonly DraftRow[]): BookFinding[] {
+  const { currency } = plan.input;
   const silent = rows.filter(
     (row) =>
       BOOK_KIND_SPECS[row.kind].figures &&
+      // A rate is one of the currency it names, and of no amount.
+      row.kind !== 'exchange_rate' &&
       bookField(row.kind, 'currency') !== undefined &&
       (row.values.currency ?? null) === null &&
+      (row.currency ?? currency) === currency &&
+      !row.findings.some((f) => f.code === 'currency') &&
       // The companies of a fund are names alone, in no currency, until a row has an amount of one.
       (row.kind !== 'fund_holding' ||
         ['cost', 'value'].some((field) => (row.values[field] ?? null) !== null)),
   ).length;
   if (silent === 0) return [];
-  const { currency } = plan.input;
   return [
     {
       code: 'currency_taken',

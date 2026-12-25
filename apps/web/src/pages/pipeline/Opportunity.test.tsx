@@ -259,6 +259,26 @@ describe('opportunity page', () => {
     expect(document.body.textContent).not.toContain(String.fromCharCode(0x2014));
   });
 
+  it('is in the currency of the deal: its target, its lines, its closing and what IC approved', async () => {
+    const detail = closingOpportunityFixture();
+    open(['deal_team', 'operations'], {
+      ...detail,
+      currency: 'EUR',
+      closing: detail.closing === null ? null : { ...detail.closing, currency: 'EUR' },
+    });
+    const page = await screen.findByTestId('opportunity-detail');
+    const tiles = within(page).getByTestId('opportunity-tiles');
+    expect(within(tiles).getByRole('group', { name: 'Target commitment' })).toHaveTextContent(
+      'EUR 20.0M',
+    );
+    await screen.findByTestId('opportunity-fit');
+    // How it compares with what we hold is of the whole book, and that is in US dollars.
+    const own = page.cloneNode(true) as HTMLElement;
+    own.querySelector('[data-testid="opportunity-fit"]')?.remove();
+    expect(own.textContent).toMatch(/EUR \d/);
+    expect(own.textContent).not.toContain('$');
+  });
+
   it('names a record fact the deal lacks and shows the missing placeholder for it', async () => {
     open(['deal_team'], opportunityDetailFixture({ source: null, sector: null, geography: null }));
     const banner = await screen.findByTestId('opportunity-banner');

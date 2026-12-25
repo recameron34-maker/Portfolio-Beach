@@ -22,8 +22,10 @@ import {
 import type { ReportPackageDetail } from '@pb/contracts';
 import { readWorkbook } from '@pb/xlsx';
 import { nodeInflateRaw } from '@pb/xlsx/node';
+import { doublesAs, enterAsNew, idOf } from './doubles-kit.js';
 import { startHarness } from './harness.js';
 import type { Harness } from './harness.js';
+import { takeBackAs } from './take-back-kit.js';
 
 const PACKAGES = '/api/v1/report-packages';
 const NOTICES = '/api/v1/capital-notices';
@@ -156,6 +158,43 @@ describe('the day is the day of the zone the portal is set to', () => {
       expect(detail).toBe(
         'Jun 29, 2025 is before the package was released on Jun 30, 2025: a file is not sent before its package is released.',
       );
+    });
+  });
+
+  describe('what was entered and said this evening', () => {
+    const FIRST = 'Sample Evening Partners';
+
+    it('is on the page of its form by the day it was, for whoever would take it back', async () => {
+      const form = await enterAsNew(h, 'sponsor', { sponsor: FIRST });
+      await enterAsNew(h, 'fund', { fund: 'Sample Evening Fund I', sponsor: FIRST });
+      // The database stamps a form with its own clock, which no test sets.
+      await h.runtime.db.query(
+        `update stg.intake_file set received_at = '2025-07-01T01:00:00Z' where source = 'entry'`,
+      );
+      const { stays } = await takeBackAs(h, 'ops.one').show(form.id);
+      expect(stays.map(({ words }) => words)).toEqual([
+        'A form filled in on Jun 30, 2025 (Sponsor fund form) is about them or changed them since. Take that back first to take these back too.',
+      ]);
+    });
+
+    it('is a call of that day, where two records are laid side by side', async () => {
+      await enterAsNew(h, 'sponsor', { sponsor: `${FIRST} LLC` }, 'sponsor');
+      const [stays, leaves] = [
+        await idOf(h, 'sponsor', `${FIRST} LLC`),
+        await idOf(h, 'sponsor', FIRST),
+      ];
+      await h.runtime.db.query(
+        `insert into rel.interaction (sponsor_id, type, occurred_at, note, captured_by)
+         select $1, 'call', '2025-07-01T01:00:00Z', 'A test call', id
+           from core.app_user where external_id = 'ops.one'`,
+        [leaves],
+      );
+      const shown = await doublesAs(h, 'ops.one').show(['sponsor', stays, leaves]);
+      expect(shown.leaves.holds).toContainEqual({
+        called: 'call, meeting or note',
+        count: 1,
+        titles: ['Call, Jun 30, 2025'],
+      });
     });
   });
 

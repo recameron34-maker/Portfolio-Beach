@@ -10,9 +10,12 @@ import {
   formatPct,
   joinList,
   labelOf,
+  lowerFirst,
   MISSING,
   plural,
 } from '../../lib/format.js';
+import { noRateWords, rateUsedWords } from '../../lib/currency-words.js';
+import type { Lack } from '../../lib/currency-words.js';
 import { coverageNotes } from '../../lib/value-words.js';
 
 /*
@@ -91,6 +94,57 @@ function shareWords(
   return `${name} is between ${formatPct(share)} and ${most} of held NAV: ${formatPct(unplaced.share)} is in positions with no ${what} on record.${add}`;
 }
 
+/**
+ * What the target is set against. A deal in another currency is compared at the last exchange rate
+ * by the date (docs/08 rule 19.4), which is said, and without one it is not compared.
+ */
+function sizeWords(i: OpportunityFit['inputs'], deal: FitDeal): string {
+  if (i.targetCommitment === null) return 'No target commitment is recorded on the deal.';
+  const { converted } = i;
+  const own = formatMoneyMIn(i.targetCommitment, i.currency);
+  if (converted?.targetCommitment === null)
+    return `The target of ${own} is not compared: ${lowerFirst(noRateWords(converted.ratesMissing ?? []))}.`;
+  const target =
+    converted === undefined
+      ? own
+      : `${own}, which is ${formatMoneyM(converted.targetCommitment)} at ${joinList(converted.openAt.map(rateUsedWords))},`;
+  const waiting = i.comparableWithoutRate ?? 0;
+  // A fund commitment deal is set against what we commit to funds, not against what a position has
+  // paid in (decision 0027): the figures are the same fields, the words differ.
+  if (deal.dealType === FUND_COMMITMENT_DEAL_TYPE) {
+    const lacks = left([{ n: waiting, what: 'no exchange rate' }]);
+    if (i.medianPosition === null || i.sizeRatio === null)
+      return waiting === 0
+        ? 'Not calculable: no fund commitment with a position yet.'
+        : `Not calculable: ${lacks((n) => plural(n, 'fund commitment'))}.`;
+    const rest = waiting === 0 ? '' : ` ${lacks((n) => `${n} more`)}.`;
+    return `Against the median of our fund commitments. The target of ${target} is ${formatMoic(i.sizeRatio)} that median (${formatMoneyM(i.medianPosition)} across ${plural(i.comparablePositions, 'commitment')}).${rest}`;
+  }
+  const type = labelOf(deal.dealType);
+  const missing = i.comparableMissing;
+  const lacks = left([
+    { n: missing, what: 'payments missing from the record' },
+    { n: waiting, what: 'no exchange rate for what was paid in' },
+  ]);
+  const isWhole = missing + waiting === 0;
+  if (i.medianPosition === null || i.sizeRatio === null)
+    return isWhole
+      ? `No held ${type} position has invested capital to compare the target with.`
+      : `There is no median to compare the target with: ${lacks((n) => plural(n, `held ${type} position`))}.`;
+  const rest = isWhole ? '' : ` ${lacks((n) => `${n} more`)}.`;
+  return `The target of ${target} is ${formatMoic(i.sizeRatio)} the median held ${type} position (${formatMoneyM(i.medianPosition)} across ${plural(i.comparablePositions, 'position')}).${rest}`;
+}
+
+/** What is left out of the median, by what each lacks; the first count names what is counted. */
+const left =
+  (lacks: readonly Lack[]) =>
+  (first: (n: number) => string): string =>
+    joinList(
+      lacks
+        .filter(({ n }) => n > 0)
+        .map(({ n, what }, at) => `${at === 0 ? first(n) : n} ${n === 1 ? 'has' : 'have'} ${what}`),
+    );
+
 function basisOf(measure: FitMeasure, fit: OpportunityFit, deal: FitDeal): string {
   const i = fit.inputs;
   const sponsor = deal.sponsorName;
@@ -133,29 +187,8 @@ function basisOf(measure: FitMeasure, fit: OpportunityFit, deal: FitDeal): strin
         share: i.geographyUnplaced,
         what: 'geography',
       });
-    case 'size_fit': {
-      if (i.targetCommitment === null) return 'No target commitment is recorded on the deal.';
-      const target = formatMoneyMIn(i.targetCommitment, i.currency);
-      // A fund commitment deal is set against what we commit to funds, not against what a
-      // position has paid in (decision 0027): the figures are the same fields, the words differ.
-      if (deal.dealType === FUND_COMMITMENT_DEAL_TYPE) {
-        if (measure.missing === 'no_target_commitment')
-          return `The target of ${target} is not in the currency our fund commitments are in, and nothing is converted.`;
-        if (i.medianPosition === null || i.sizeRatio === null)
-          return 'Not calculable: no fund commitment with a position yet.';
-        return `Against the median of our fund commitments. The target of ${target} is ${formatMoic(i.sizeRatio)} that median (${formatMoneyM(i.medianPosition)} across ${plural(i.comparablePositions, 'commitment')}).`;
-      }
-      if (measure.missing === 'no_target_commitment')
-        return `The target of ${target} is not in the currency the positions are held in, and nothing is converted.`;
-      const type = labelOf(deal.dealType);
-      const missing = i.comparableMissing;
-      const lack = `${missing === 1 ? 'has' : 'have'} payments missing from the record.`;
-      if (i.medianPosition === null || i.sizeRatio === null)
-        return missing === 0
-          ? `No held ${type} position has invested capital to compare the target with.`
-          : `There is no median to compare the target with: ${plural(missing, `held ${type} position`)} ${lack}`;
-      return `The target of ${target} is ${formatMoic(i.sizeRatio)} the median held ${type} position (${formatMoneyM(i.medianPosition)} across ${plural(i.comparablePositions, 'position')}).${missing === 0 ? '' : ` ${missing} more ${lack}`}`;
-    }
+    case 'size_fit':
+      return sizeWords(i, deal);
   }
 }
 

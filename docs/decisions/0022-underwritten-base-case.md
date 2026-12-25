@@ -22,7 +22,7 @@ Four rules of the build guide shape the design. A number is never invented (rule
 
 ## Decision
 
-**The record.** Two new tables, `mon.underwriting_case` (one row per version: the form, the case date, the planned exit, the exit multiple, the underwritten gross MOIC and IRR, for credit the underwritten yield and loss rate, the source, who entered it and who confirmed it) and `mon.underwriting_case_point` (for an equity case, the plan at each date: twelve-month revenue and EBITDA and net debt, on the basis the actuals use). US dollars only. No existing table changes, so the accounting import and export are untouched.
+**The record.** Two new tables, `mon.underwriting_case` (one row per version: the form, the case date, the planned exit, the exit multiple, the underwritten gross MOIC and IRR, for credit the underwritten yield and loss rate, the source, who entered it and who confirmed it) and `mon.underwriting_case_point` (for an equity case, the plan at each date: twelve-month revenue and EBITDA and net debt, on the basis the actuals use). US dollars only (since decision 0041, D26: a case is in the currency its figures were given in, and a quarter in another one is not set against it). No existing table changes, so the accounting import and export are untouched.
 
 **Who does what.** The deal team records a draft, edits or withdraws it, and revises a confirmed case with a reason. The deal team or an approver confirms, never the person who last changed the figures. An approver retires a case confirmed in error. Anyone who can open the position reads it; a wall on the position covers its base case.
 
@@ -50,7 +50,7 @@ A figure that cannot be worked out is missing and says why (before the plan star
 
 **Synthetic data.** Most equity and continuation vehicle positions and every credit position get a confirmed base case, drawn last on its own random stream so that no existing figure moves; scenarios cover ahead, on and behind plan, a correction, a re-underwriting, a draft, a withdrawn case, a plan that has ended, a gap in the plan and a plan in net cash (`docs/14`).
 
-**Left out for now:** other currencies, net returns, a downside case, a watchlist flag and an Analytics roll-up across positions.
+**Left out for now:** net returns, a downside case, a watchlist flag and an Analytics roll-up across positions.
 
 ## Consequences (security, cost, operations, migration)
 

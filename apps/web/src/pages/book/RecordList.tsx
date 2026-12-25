@@ -5,10 +5,12 @@ import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-qu
 import { Button } from '@fluentui/react-components';
 import type { BookKind, BookRecord } from '@pb/contracts';
 import { BOOK_KIND_SPECS } from '@pb/validation';
+import type { BookField } from '@pb/validation';
 import { previewMode } from '../../app/env.js';
 import { meQuery } from '../../app/queries.js';
 import { ListBar } from '../../components/ListBar.js';
 import { ListSearch } from '../../components/ListSearch.js';
+import { RecordLogo } from '../../components/RecordLogo.js';
 import { TableWrap } from '../../components/TableWrap.js';
 import { EmptyLine, KeyValueTable, PageHeader, RowsSkeleton } from '../../components/ui.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
@@ -18,12 +20,14 @@ import { formatDate, MISSING } from '../../lib/format.js';
 import { useListAddress } from '../../lib/list-address.js';
 import { everyRow } from '../../lib/pages.js';
 import { tableFile, underFilters } from '../../lib/table-file.js';
+import type { TableFile } from '../../lib/table-file.js';
 import { useActionLog } from '../../lib/workflow.js';
 import { AddFilesLine } from './AddFilesLine.js';
 import { recordsPage, recordsQuery } from './api.js';
 import {
   canUse,
   countOf,
+  currencyOf,
   fieldsUsed,
   isBookKind,
   isFigure,
@@ -36,6 +40,8 @@ import {
   valueText,
 } from './book.js';
 import { CouldNotLoad, UntilKnown } from './CouldNotLoad.js';
+import { alsoCalled, foundBy } from './doubles.js';
+import { Origins } from './Origins.js';
 import { OwnDataOnly } from './OwnDataOnly.js';
 import { RecordButton } from './RecordButton.js';
 import { AboutRecord, RecordPanel } from './RecordPanel.js';
@@ -48,7 +54,7 @@ import './book.css';
 const RECORDS_CRUMB = [{ label: 'Records', to: '/data/records' }];
 
 /** Everything one record holds, for a role that reads the records and does not change them. */
-function RecordView({
+export function RecordView({
   kind,
   record,
   onClosed,
@@ -68,37 +74,68 @@ function RecordView({
         columns={1}
         rows={fieldsUsed(kind, [record]).map((field) => ({
           label: field.label,
-          value: valueText(field, record.values[field.key], record.values.currency ?? null),
+          value: valueText(field, record.values[field.key], currencyOf(record)),
         }))}
       />
+      <Origins kind={kind} recordId={record.id} />
     </SidePanel>
   );
 }
 
+/** Words somebody wrote take more than a line; a figure, a day and a word of a list do not. */
+const cellClass = (field: BookField): string => {
+  if (isFigure(field)) return 'num';
+  return field.type === 'text' ? 'pb-book-words' : 'pb-nowrap';
+};
+
+function FoundBy({ kind, names }: { kind: BookKind; names: readonly string[] }): ReactNode {
+  return names.length === 0 ? null : (
+    <span className="pb-book-under">{alsoCalled(kind, names)}</span>
+  );
+}
+
+/** The logo of a sponsor or a company in its own list; a sponsor's fund has its sponsor's. */
+function ListedLogo({ kind, record }: { kind: BookKind; record: BookRecord }): ReactNode {
+  if (kind !== 'sponsor' && kind !== 'fund' && kind !== 'company') return null;
+  const of = kind === 'company' ? 'company' : 'sponsor';
+  const name = record.values[of];
+  return <RecordLogo of={of} name={typeof name === 'string' ? name : null} />;
+}
+
 /** The records of the list, each with the figures its kind is told by. Its name opens it. */
-function RecordTable({
+export function RecordTable({
   kind,
   records,
+  sought = '',
   open,
   stop,
   busy,
+  file = 'above',
+  nameOf = ({ title }) => title,
   onOpen,
 }: {
   kind: BookKind;
   records: readonly BookRecord[];
+  /** What was looked for: a record found by another name of it says so. */
+  sought?: string;
   /** The record whose panel is open. */
   open: string | null;
   /** The record Tab stops at: the arrow keys go to the others. */
   stop: string | undefined;
   busy: boolean;
+  /** The file of the table, on a page that has several of them. There it says no more than the kind is told by. */
+  file?: TableFile | 'above';
+  /** What a record is called on a page that says the rest of its name. */
+  nameOf?: (record: BookRecord) => string;
   onOpen: (record: BookRecord) => void;
 }): ReactNode {
+  const isWhole = file === 'above';
   const { label, plural } = BOOK_KIND_SPECS[kind];
   const columns = toldColumns(kind, (key) =>
     records.some((record) => typeof record.values[key] === 'string'),
   );
   return (
-    <TableWrap label={plural} busy={busy} file="above">
+    <TableWrap label={plural} busy={busy} file={file}>
       <table className="pb-table" aria-label={plural}>
         <thead>
           <tr>
@@ -108,14 +145,19 @@ function RecordTable({
                 {field.label}
               </th>
             ))}
-            <th scope="col">Came from</th>
-            <th scope="col">Last changed</th>
+            {isWhole ? (
+              <>
+                <th scope="col">Came from</th>
+                <th scope="col">Last changed</th>
+              </>
+            ) : null}
           </tr>
         </thead>
         <tbody>
           {records.map((record) => (
             <tr key={record.id} className={record.id === open ? 'is-selected' : undefined}>
               <td className="pb-book-row-what">
+                <ListedLogo kind={kind} record={record} />
                 <button
                   type="button"
                   className="pb-book-row-name"
@@ -123,18 +165,23 @@ function RecordTable({
                   tabIndex={record.id === stop ? 0 : -1}
                   onClick={() => onOpen(record)}
                 >
-                  {record.title}
+                  {nameOf(record)}
                 </button>
+                <FoundBy kind={kind} names={foundBy(record, sought)} />
               </td>
               {columns.map((field) => (
-                <td key={field.key} className={isFigure(field) ? 'num' : 'pb-nowrap'}>
-                  {valueText(field, record.values[field.key], record.values.currency ?? null)}
+                <td key={field.key} className={cellClass(field)}>
+                  {valueText(field, record.values[field.key], currencyOf(record))}
                 </td>
               ))}
-              <td className="pb-book-source">{record.source ?? MISSING}</td>
-              <td className="pb-nowrap">
-                {record.updatedAt === null ? MISSING : formatDate(dayOf(record.updatedAt))}
-              </td>
+              {isWhole ? (
+                <>
+                  <td className="pb-book-source">{record.source ?? MISSING}</td>
+                  <td className="pb-nowrap">
+                    {record.updatedAt === null ? MISSING : formatDate(dayOf(record.updatedAt))}
+                  </td>
+                </>
+              ) : null}
             </tr>
           ))}
         </tbody>
@@ -241,6 +288,7 @@ function RecordList({ kind, roles }: { kind: BookKind; roles: readonly string[] 
           <RecordTable
             kind={kind}
             records={records}
+            sought={sought}
             open={open?.id ?? null}
             stop={stop}
             busy={isSearching}

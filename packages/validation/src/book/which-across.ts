@@ -1,6 +1,7 @@
 import type { BookFinding } from '@pb/contracts';
 import { contentsOf } from './contents.js';
 import { isOverParties, knownHeading, readHeading } from './headings.js';
+import { resultsOfPart } from './monthly-results.js';
 import { accountOfWhole } from './no-account.js';
 import type { Recognition } from './recognize.js';
 import { isTotalName } from './rows.js';
@@ -15,7 +16,8 @@ import { notRead } from './wide.js';
  * on record: "Downside | Base | Upside", "Common | Series A Preferred", "QTD | YTD | Since
  * inception". They were taken for investments, and a person was told to turn the table, which made
  * a company of each. The words say what stands there, and where such figures go. The partners of a
- * fund stand side by side the same way: "Limited partners | General partner | Total".
+ * fund stand side by side the same way: "Limited partners | General partner | Total", and so does
+ * one figure from two sides: "Our books | Administrator".
  */
 
 /** So many of the words are said; the rest are counted. */
@@ -35,7 +37,7 @@ function sideBySide(over: readonly { letter: string; words: string }[]): BookFin
     return say(
       'on_its_side',
       'warning',
-      `It has a column for each class (${which}), and is not read yet: this portal takes one row for each class. In Excel, copy the table, paste it with Paste Special and Transpose on a new sheet, write "Class" over the names, and load the file again.`,
+      `It has a column for each class (${which}), and nothing on it is read. The portal keeps the type, the shares, the price and the cost of each class: add those on a list with a row for each, under "Company", "Class" and the figures.`,
     );
   if (all.has('period') && only('period', 'now'))
     return say(
@@ -43,11 +45,23 @@ function sideBySide(over: readonly { letter: string; words: string }[]): BookFin
       'warning',
       `It adds figures up by period (${which}), and is not read: what was paid is recorded on its day. Add it as a list with a date on each line.`,
     );
+  if (only('case') && over.every(({ words }) => readHeading(words).period !== null))
+    return say(
+      'planned',
+      'warning',
+      `Its columns are of times that are planned (${which}). What is planned or expected is not on record, so nothing on it is read. If they are the years of a base case, say what its rows are and they are read.`,
+    );
   if (only('case'))
     return say(
       'on_its_side',
       'warning',
       `It has a column for each case (${which}) and none for an investment, so nothing on it is read. The portal keeps the base case of an investment: add it on a list with a row for each, under "Company", "Case date" and the figures.`,
+    );
+  if (only('source'))
+    return say(
+      'on_its_side',
+      'warning',
+      `It gives one figure from ${over.length === 2 ? 'two' : 'several'} sources (${which}), and nothing says which of them to keep, so nothing on it is read. Leave only the column to keep, under a heading that says what it is, such as "NAV", and load the file again.`,
     );
   return say(
     'on_its_side',
@@ -73,9 +87,9 @@ export function whichAcross(table: GridTable): Recognition | null {
   const isOfALine = ({ index, heading }: TableColumn): boolean =>
     (contents.get(index)?.dates ?? 0) > 0 || isOverParties(heading);
   if (others.some((column) => !amounts.includes(column) && isOfALine(column))) return null;
-  const whole = accountOfWhole(table);
-  if (whole !== null) return notRead(table, null, whole);
   const { texts } = contents.get(label.index) ?? { texts: new Set<string>() };
+  const left = resultsOfPart(amounts, texts) ?? accountOfWhole(table);
+  if (left !== null) return notRead(table, null, left);
   if (![...texts].some((text) => knownHeading(readHeading(text)) !== null)) return null;
   // The words of the first row of headings: "Common | Preferred" can have the types of each under it.
   const over = amounts.map(({ index, letter }) => {

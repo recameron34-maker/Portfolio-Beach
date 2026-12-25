@@ -16,11 +16,18 @@ function group(whole: string): string {
   return grouped;
 }
 
-/** Dollars as $M with one decimal from a decimal string: "390009856.77" -> "$390.0M". */
-export function fmtMoneyM(value: string): string {
+/** What stands before an amount: the dollar's sign, or the code of any other currency. */
+const signOf = (currency: string): string => (currency === 'USD' ? '$' : `${currency} `);
+
+/**
+ * Money in millions with one decimal from a decimal string: "390009856.77" -> "$390.0M", and of
+ * another currency "EUR 390.0M". The amount is printed as it is, never converted.
+ */
+export function fmtMoneyM(value: string, currency = 'USD'): string {
   const millions = D(value).div('1000000');
   const [whole, frac] = millions.abs().toFixed(1).split('.');
-  return `${millions.isNegative() ? '-' : ''}$${group(whole ?? '0')}.${frac ?? '0'}M`;
+  const sign = millions.isNegative() ? '-' : '';
+  return `${sign}${signOf(currency)}${group(whole ?? '0')}.${frac ?? '0'}M`;
 }
 
 /** An amount in full, for a sentence about one figure: "1250000.50" -> "1,250,000.50", whole amounts without the cents. */
@@ -36,6 +43,23 @@ export function fmtDollars(value: string): string {
   const amount = fmtAmount(value);
   return amount.startsWith('-') ? `-$${amount.slice(1)}` : `$${amount}`;
 }
+
+/**
+ * A sentence written of dollars, in the currency its amounts are in: the code stands where the sign
+ * or the word does ("$21,633" is "EUR 21,633", "in dollars" is "in EUR"). For the sentences about
+ * the figures of one record, told in one place. No figure is ever converted here.
+ */
+export const inItsCurrency = (text: string, currency: string): string =>
+  currency === 'USD'
+    ? text
+    : text
+        .replaceAll('$', `${currency} `)
+        .replaceAll('in dollars', `in ${currency}`)
+        .replaceAll('one dollar of', `1 ${currency} of`);
+
+/** A currency as a sentence names it: "US dollars", and any other by its letters. */
+export const currencyWords = (currency: string): string =>
+  currency === 'USD' ? 'US dollars' : currency;
 
 /** A number of shares as it is, for a sentence: "1250000" -> "1,250,000", "250.5000" -> "250.5". */
 export function fmtQuantity(value: string): string {
@@ -67,7 +91,11 @@ export function fmtSignedPct(value: string): string {
   return `${pct.isNegative() ? '-' : '+'}${pct.abs().toFixed(1)}%`;
 }
 
-export const plural = (n: number, noun: string): string => `${n} ${noun}${n === 1 ? '' : 's'}`;
+/** How many there are, for a sentence: 1172 is "1,172". */
+export const fmtCount = (n: number): string => group(String(n));
+
+export const plural = (n: number, noun: string): string =>
+  `${fmtCount(n)} ${noun}${n === 1 ? '' : 's'}`;
 
 export const joinList = (items: string[]): string =>
   items.length <= 1

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { KeyboardEvent, PointerEvent, ReactNode } from 'react';
+import { useAmounts } from '../../lib/amounts.js';
 import { MISSING } from '../../lib/format.js';
 import { ChartFigure } from './ChartFigure.js';
 import type { TooltipState } from './ChartFigure.js';
@@ -13,7 +14,7 @@ import {
   seriesColor,
 } from './scale.js';
 import type { ValueKind } from './scale.js';
-import { useWidth } from './useWidth.js';
+import { drawn, useWidth } from './useWidth.js';
 
 export interface LineSeries {
   name: string;
@@ -93,13 +94,14 @@ export function LineChart({
   marked?: { index: number; label: string } | undefined;
   testId?: string | undefined;
 }): ReactNode {
-  const [ref, width, measured] = useWidth();
+  const { axis } = useAmounts();
+  const [ref, width, measured, scale] = useWidth();
   const [active, setActive] = useState<number | null>(null);
   const all = series.flatMap((s) => s.values).filter((v): v is number => v !== null);
   const ticks = baselineZero
     ? niceTicks(Math.min(...all, 0), Math.max(...all, 0), 4, true)
     : niceTicks(Math.min(...all), Math.max(...all), 4, false);
-  const tickText = axisLabels(ticks, kind);
+  const tickText = axis(axisLabels(ticks, kind));
   const lo = ticks[0] ?? 0;
   const hi = ticks[ticks.length - 1] ?? 1;
   const labelled = series.length >= 2 && series.length <= 4;
@@ -145,7 +147,7 @@ export function LineChart({
 
   const nearest = (clientX: number, el: SVGSVGElement): number => {
     const rect = el.getBoundingClientRect();
-    const px = clientX - rect.left;
+    const px = (clientX - rect.left) / scale;
     let best = 0;
     let bestD = Infinity;
     for (let i = 0; i < x.length; i++) {
@@ -274,9 +276,7 @@ export function LineChart({
       <div ref={ref} className="pb-chart-canvas">
         <svg
           className="pb-chart-svg"
-          width={width}
-          height={height}
-          viewBox={`0 0 ${width} ${height}`}
+          {...drawn(width, height, scale)}
           role="group"
           aria-label={title}
           tabIndex={0}

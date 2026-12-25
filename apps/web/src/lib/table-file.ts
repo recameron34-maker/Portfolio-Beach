@@ -1,6 +1,13 @@
-import { filtersOf } from '@pb/contracts';
-import type { ListAddress, ListFilterKind, ListName, ValueKind } from '@pb/contracts';
+import { CURRENCY_COLUMN, filtersOf, KEPT_IN_COLUMN } from '@pb/contracts';
+import type {
+  Converted,
+  ListAddress,
+  ListFilterKind,
+  ListName,
+  ValueKind,
+} from '@pb/contracts';
 import type { FileValue, TableRows } from '@pb/report-engine';
+import { BOOK_CURRENCY, unconverted } from './currency-words.js';
 import { formatDate, formatMonthYear, irrDisplay, labelOf, MISSING } from './format.js';
 
 export type { TableRows } from '@pb/report-engine';
@@ -29,6 +36,10 @@ export type FileColumn<Row> = readonly [
   kind: ValueKind,
   of: (row: Row) => Value | OfKind,
 ];
+/** The columns of a table, or how all of its rows and the currency of its page decide them. */
+export type FileColumns<Row> =
+  | readonly FileColumn<Row>[]
+  | ((all: readonly Row[], currency: string) => readonly FileColumn<Row>[]);
 /**
  * Why a table has no file of its own. The last one: the audit trail keeps how many rows were taken,
  * and it is read by some who may open the page and are not shown each of them.
@@ -48,8 +59,11 @@ export interface TableFile {
   list: ListName;
   /** What the file is called where the name of the list is too wide: the kind of a list of records. */
   title?: string | undefined;
-  /** Every row under the filters, not the ones on the page alone, in the page's order. */
-  read: () => Promise<TableRows>;
+  /**
+   * Every row under the filters, not the ones on the page alone, in the page's order, for a page
+   * whose amounts are in `currency`.
+   */
+  read: (currency: string) => Promise<TableRows>;
   /** The filters as the address has them, which is how the audit trail keeps them. */
   filters: Readonly<Record<string, string>>;
   /** The same in words, for the first sheet: "Vehicle", "Sample Beach Co-Invest I". */
@@ -71,13 +85,84 @@ export const irrValue = (row: {
   irrFlag: string | null;
 }): string | null => (irrDisplay(row) === 'NM' ? 'NM' : row.grossIrr);
 
+export const columnsOf = <Row>(
+  columns: FileColumns<Row>,
+  ...of: [all: readonly Row[], currency: string]
+): readonly FileColumn<Row>[] => (typeof columns === 'function' ? columns(...of) : columns);
+
+/** A record of a table that is in one currency, whatever each of them is kept in. */
+interface Kept<By = Pick<Converted, 'from'>> {
+  converted?: By | undefined;
+}
+export const keptInCurrency = ({ converted }: Kept, table: string = BOOK_CURRENCY): string =>
+  converted?.from ?? table;
+
 /**
- * The file of a table: its columns, or how all of its rows decide them, and its rows or what reads
- * every one of them.
+ * Which currency each record is kept in, where one is in another than its table (docs/08 rule
+ * 19.2). `of` gives the record of a row, and null for a total under them.
  */
+export const keptInOf = <Row>(
+  all: readonly Row[],
+  currency: string,
+  of: (row: Row) => Kept | null,
+): readonly FileColumn<Row>[] =>
+  all.some((row) => of(row)?.converted !== undefined)
+    ? [
+        [
+          KEPT_IN_COLUMN,
+          'text',
+          (row) => {
+            const record = of(row);
+            return record && keptInCurrency(record, currency);
+          },
+        ],
+      ]
+    : [];
+
+/** The heading of the column that says which exchange rate the empty figures of a row wait for. */
+export const NOT_CALCULABLE_BECAUSE = 'Not calculable because';
+
+/** Why figures of a record are open that it has in its own currency, each reason once (rule 19.6). */
+const whyOpen = (record: Kept<Converted> | null): string =>
+  [
+    ...new Set(record?.converted?.open?.map((figure) => unconverted(record.converted, figure))),
+  ].join('; ');
+
+/**
+ * The columns of a table that is in one currency, and after them what a record is kept in and which
+ * exchange rate its open figures wait for, where one is kept in another.
+ */
+export const inOneCurrency =
+  <Row>(columns: FileColumns<Row>, of: (row: Row) => Kept<Converted> | null): FileColumns<Row> =>
+  (all, currency) => [
+    ...columnsOf(columns, all, currency),
+    ...keptInOf(all, currency, of),
+    ...(all.some((row) => whyOpen(of(row)) !== '')
+      ? [[NOT_CALCULABLE_BECAUSE, 'text', (row: Row) => whyOpen(of(row))] as const]
+      : []),
+  ];
+
+/**
+ * The columns of a table whose rows are each in a currency of their own, with that one beside them
+ * where a row has another than the page: a sheet of figures nobody could tell apart is one that
+ * somebody adds up. An answer leaves out the currency of the book.
+ */
+export const eachInItsOwn =
+  <Row>(columns: FileColumns<Row>, said: (row: Row) => string | undefined): FileColumns<Row> =>
+  (all, currency) => {
+    const currencyOf = (row: Row): string => said(row) ?? BOOK_CURRENCY;
+    return [
+      ...columnsOf(columns, all, currency),
+      ...(all.some((row) => currencyOf(row) !== currency)
+        ? [[CURRENCY_COLUMN, 'text', currencyOf] as const]
+        : []),
+    ];
+  };
+
+/** The file of a table: its columns, and its rows or what reads every one of them. */
 export function tableFile<Row>(
   list: ListName,
-  columns: readonly FileColumn<Row>[] | ((all: readonly Row[]) => readonly FileColumn<Row>[]),
+  columns: FileColumns<Row>,
   rows: readonly Row[] | (() => Promise<readonly Row[]>),
   {
     title,
@@ -89,9 +174,9 @@ export function tableFile<Row>(
   return {
     list,
     title,
-    read: async () => {
+    read: async (currency) => {
       const all = typeof rows === 'function' ? await rows() : rows;
-      const held = typeof columns === 'function' ? columns(all) : columns;
+      const held = columnsOf(columns, all, currency);
       return {
         // A spreadsheet shows a time without its zone, so the heading says it.
         columns: held.map(([heading, kind]) => [

@@ -99,6 +99,31 @@ describe('what a failed tie-out compared', () => {
       'Not in the last released package, no begin NAV in this package.',
     );
   });
+
+  it('says each figure in its own currency when the last package was released in another', () => {
+    const content = {
+      currency: 'USD',
+      priorRelease: {
+        endNav: { 'INV-0001': '12000000' },
+        explanations: {},
+        currency: 'EUR',
+      },
+    };
+    expect(
+      tieOutWords({ entityRef: 'INV-0001', expected: null, actual: '13200000' }, content),
+    ).toBe('Last released EUR 12,000,000.00, begin NAV $13,200,000.00.');
+    // A position that release did not carry reads as before.
+    expect(tieOutWords({ entityRef: 'INV-0002', expected: null, actual: '6000000' }, content)).toBe(
+      'Not in the last released package, begin NAV $6,000,000.00.',
+    );
+    // A package in euros after another in euros.
+    expect(
+      tieOutWords(
+        { entityRef: 'INV-0001', expected: '12000000', actual: '12100000' },
+        { currency: 'EUR', priorRelease: { endNav: {}, explanations: {} } },
+      ),
+    ).toBe('Last released EUR 12,000,000.00, begin NAV EUR 12,100,000.00.');
+  });
 });
 
 describe('an explanation of a tie-out', () => {

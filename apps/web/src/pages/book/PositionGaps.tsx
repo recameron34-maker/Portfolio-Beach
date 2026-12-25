@@ -42,7 +42,7 @@ export function PositionGaps({ investmentId }: { investmentId: string }): ReactN
               what={<span className="pb-gap-name">{NEED_WORDS[need]}</span>}
               need={need}
               item={item}
-              held={heldBackWords(item.holdsBack)}
+              held={heldBackWords(item.holdsBack, need)}
               onSaid={log.record}
             />
           ))}

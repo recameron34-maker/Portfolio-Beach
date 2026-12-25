@@ -130,11 +130,17 @@ const FLAG_WORDS: readonly (readonly [HeadingFlag, RegExp])[] = [
   ['earlier', /\b(?:prior|previous|prev|py|pq)\b/g],
   ['change', /\b(?:change|delta|variance|var|difference|qoq|yoy|movement)\b|[\u0394\u03b4\u2206]/g],
   ['entry', /\b(?:at (?:entry|acquisition|close|closing|investment)|entry)\b/g],
+  // The plan of a pension scheme is who it is: "Sample Teachers Retirement Plan".
   [
     'forecast',
-    /\b(?:(?:re)?forecast(?:s|ed)?|fcst|budget(?:s|ed)?|projected|projections?|plan|planned)\b/g,
+    /\b(?:(?:re)?forecast(?:s|ed)?|fcst|budget(?:s|ed)?|projected|projections?|(?<!\b(?:pension|retirement|superannuation|provident|benefits?|welfare|savings) )plan|planned)\b/g,
   ],
   ['estimate', /\b(?:est|estimate|estimated)\b/g],
+  // A number given before the statement is in. "Trial Flash Foods" is a name.
+  [
+    'estimate',
+    /^\s*flash\s*$|\bflash(?=\s(?:numbers?|figures?|values?|valuation|results?|report|navs?|fmv|marks?)\b)|(?<=\b(?:numbers?|figures?|values?|valuation|results?|navs?|fmv|marks?|revenue|ebitda)\s)flash\b/g,
+  ],
   ['part year', /\b(?:year to date|ytd|quarterly|monthly|annualized|annualised|run rate)\b/g],
   [
     'local',
@@ -293,7 +299,7 @@ export interface DayNamed {
   rest: string[];
 }
 
-const ONLY_YEAR = /^(?:fy|cy)? ?'?(?:\d{4}|\d{2})[abefp]?$/i;
+const ONLY_YEAR = /^(?:(?:fy|cy)? ?'?(?:\d{4}|\d{2})|year \d{4})[abefp]?$/i;
 
 /** The date or period with its year among some words. */
 function periodAmong(words: readonly string[]): DayNamed | null {
@@ -501,3 +507,6 @@ export function wordsBeside({ text, period, yearless }: Heading): string {
   const names = day === null || day.isMonth ? words : day.rest;
   return names.filter((word) => /[\p{L}\p{Nd}]/u.test(word)).join(' ');
 }
+/** The name a heading is, without the unit and the currency it says its amounts are in. */
+export const nameIn = (heading: Heading): string =>
+  heading.unit === null && heading.currency === null ? heading.text : wordsBeside(heading);

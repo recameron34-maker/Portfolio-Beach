@@ -203,7 +203,7 @@ const FILES: readonly Kept[] = [
         asks for flow_type:reclass: 1 row says "Reclass" for the type, and the list has no such value. Which is it: Contribution, Distribution, Fee, Expense, Interest, Principal or Recallable distribution?
         not row 1: It stands over the table.
         not row 2: It stands over the table.
-        not row 10: It gives a value at a date, which is no cash flow.
+        not row 10: It gives a value at a date, which is no cash flow. "Cash flows, our value" reads it.
         not row 11: It is empty.
         not row 12: It is a total of other rows.
         not row 13: It is a total of other rows.
@@ -219,6 +219,14 @@ const FILES: readonly Kept[] = [
         row 8 cash_flow: date 2025-02-14 A8, company Trial Oak Group B8, flowType flow_type.recallable C8, amount 500000.00 D8, currency USD E8, note none, vehicle Sample Beach Co-Invest I, L.P.
         row 9 cash_flow: date 2025-03-03 A9, company Trial Oak Group B9, flowType none C9, amount 20000.00 D9, currency USD E9, note See the memo F9, vehicle Sample Beach Co-Invest I, L.P.
           error C9: "Reclass" is not on the list for this field, so it is left empty. The list has: Contribution, Distribution, Fee, Expense, Interest, Principal, Recallable distribution.
+      Cash flows, our value: mark, sure, headings in row 3, times 1, rows: 1
+        A Date: asOf
+        B Investment: company
+        D Amount: value
+        E Currency: currency
+        vehicle is Sample Beach Co-Invest I, L.P., from the title in A1
+        note: It has what the investments on "Cash flows" are worth: that entry has the payments, and this one has our value.
+        row 10 mark: company Trial Cedar Holdings B10, currency USD E10, asOf 2026-09-30 A10, value 18750000.00 D10, vehicle Sample Beach Co-Invest I, L.P.
     `,
   },
   {
@@ -414,11 +422,11 @@ const FILES: readonly Kept[] = [
         not row 1: It stands over the table.
         not row 2: It is empty.
         not row 7: It counts the rows.
-        warning C3: Column C, "Coverage Lead", is not read: a sponsor has no place for it. It holds 2 cells.
+        warning C3: Column C, "Coverage Lead", is not read: nothing this portal keeps of a sponsor goes by that name. Choose what it is if it belongs on record. It holds 2 cells.
         note E3: Column E, "Strategies", is read as the description. Check that this is right.
-        warning F3: Column F, "AUM (USDbn)", is not read: a sponsor has no place for it. It holds 3 cells.
-        warning G3: Column G, "Last Meeting", is not read: a sponsor has no place for it. It holds 2 cells.
-        warning H3: Column H, "Next Fund", is not read: a sponsor has no place for it. It holds 1 cell.
+        warning F3: Column F, "AUM (USDbn)", is not read: nothing this portal keeps of a sponsor goes by that name. Choose what it is if it belongs on record. It holds 3 cells.
+        warning G3: Column G, "Last Meeting", is not read: nothing this portal keeps of a sponsor goes by that name. Choose what it is if it belongs on record. It holds 2 cells.
+        warning H3: Column H, "Next Fund", is not read: nothing this portal keeps of a sponsor goes by that name. Choose what it is if it belongs on record. It holds 1 cell.
         note I3: Column I, "Comments", is not read: column E ("Strategies") gives the description already.
         note: Column B: "Watchlist" is read as Watch.
         note: Column D: "US" is read as North America.
@@ -451,7 +459,7 @@ const FILES: readonly Kept[] = [
         E Tel.: none
         F Last contacted: none
         note E1: Column E, "Tel.", is not read: the record keeps no phone numbers or addresses.
-        warning F1: Column F, "Last contacted", is not read: a contact has no place for it. It holds 1 cell.
+        warning F1: Column F, "Last contacted", is not read: nothing this portal keeps of a contact goes by that name. Choose what it is if it belongs on record. It holds 1 cell.
         warning: Column A gives a sponsor once over the rows it is for: the blank cell in row 3 is read as the one above it. Check that this is right.
         row 2 contact: sponsor Example Growth Partners A2, fullName Ana Probe B2, title Partner C2, email ana@example.com D2
         row 3 contact: sponsor Example Growth Partners A2, fullName Ben Probe B3, title IR C3, email ben@example.com D3
@@ -591,7 +599,7 @@ const FILES: readonly Kept[] = [
         C Vintage: vintage
         D Currency: currency
         E Size ($m): none
-        warning E1: Column E, "Size ($m)", is not read: a vehicle has no place for it. It holds 2 cells.
+        warning E1: Column E, "Size ($m)", is not read: nothing this portal keeps of a vehicle goes by that name. Choose what it is if it belongs on record. It holds 2 cells.
         note: Column B: "Fund of funds" is read as Primary program (fund of funds).
         row 2 vehicle: vehicle Sample Beach Co-Invest I, L.P. A2, vehicleType vehicle_type.co_invest B2, vintage 2020 C2, currency USD D2
         row 3 vehicle: vehicle Sample Beach Primary Program A3, vehicleType vehicle_type.primary_program B3, vintage 2019 C3, currency USD D3
@@ -606,13 +614,13 @@ const FILES: readonly Kept[] = [
         H MOIC: statedMultiple
         I IRR: statedIrr
         asOf is 2026-09-30, from the heading in G1
-        currency is USD, from the currency of the book, because the file names none
+        currency is USD, from the currency of the book, because the sheet names none
         not row 4: It adds up the rows above it, without saying so.
         total in row 4: paidIn 22500000.00 agrees
         total in row 4: distributions 1250000.00 agrees
         total in row 4: value 31250000.00 agrees
         note D1: Column D, "Closed", is read as the investment date. Check that this is right.
-        note: The file names no currency, so its amounts are read as USD, the currency of the book.
+        note: Nothing on this sheet names a currency, so its amounts are read as USD, the currency of the book. The sheet "Vehicles" says USD.
         row 2 holding: company Trial Cedar Holdings A2, vehicle Sample Beach Co-Invest I, L.P. B2, sponsor Example Growth Partners C2, entryDate 2021-03-15 D2, paidIn 12500000.00 E2, distributions 1250000.00 F2, value 18750000.00 G2, statedMultiple 1.6 H2, statedIrr 0.18 I2, asOf 2026-09-30, currency USD
         row 3 holding: company Trial Oak Group A3, vehicle Sample Beach Co-Invest I, L.P. B3, sponsor Example Capital C3, entryDate 2022-07-01 D3, paidIn 10000000.00 E3, distributions none, value 12500000.00 G3, statedMultiple 1.25 H3, statedIrr 0.06 I3, asOf 2026-09-30, currency USD
       Funds: commitment, likely, headings in row 1, times 1, rows: 2
@@ -627,10 +635,10 @@ const FILES: readonly Kept[] = [
         I TVPI: statedMultiple
         J DPI: none
         K As of: asOf
-        currency is USD, from the currency of the book, because the file names none
+        currency is USD, from the currency of the book, because the sheet names none
         asks for vehicle: No column and no title gives the vehicle.
         note J1: Column J, "DPI", is not read: it is worked out from other figures.
-        note: The file names no currency, so its amounts are read as USD, the currency of the book.
+        note: Nothing on this sheet names a currency, so its amounts are read as USD, the currency of the book. The sheet "Vehicles" says USD.
         row 2 commitment: fund Example Growth Partners III A2, sponsor Example Growth Partners B2, vintage 2019 C2, strategy strategy.growth D2, committed 25000000.00 E2, paidIn 21500000.00 F2, distributions 8200000.00 G2, value 27300000.00 H2, statedMultiple 1.65 I2, asOf 2026-06-30 K2, currency USD
           error: Vehicle is missing. Give it once for the sheet.
         row 3 commitment: fund Example Buyout Fund VII A3, sponsor Example Capital B3, vintage 2021 C3, strategy strategy.buyout D3, committed 40000000.00 E3, paidIn 24000000.00 F3, distributions none, value 26400000.00 H3, statedMultiple 1.1 I3, asOf 2026-06-30 K3, currency USD
@@ -640,8 +648,8 @@ const FILES: readonly Kept[] = [
         B Investment: company
         C Type: flowType
         D Amount: amount
-        currency is USD, from the currency of the book, because the file names none
-        note: The file names no currency, so its amounts are read as USD, the currency of the book.
+        currency is USD, from the currency of the book, because the sheet names none
+        note: Nothing on this sheet names a currency, so its amounts are read as USD, the currency of the book. The sheet "Vehicles" says USD.
         note: Column C: "Call" is read as Contribution. 1 more cell is like it.
         row 2 cash_flow: date 2021-03-15 A2, company Trial Cedar Holdings B2, flowType flow_type.contribution C2, amount -12500000.00 D2, currency USD
         row 3 cash_flow: date 2023-12-29 A3, company Trial Cedar Holdings B3, flowType flow_type.distribution C3, amount 1250000.00 D3, currency USD
@@ -776,7 +784,7 @@ const FILES: readonly Kept[] = [
         I Gross IRR: statedIrr
         asOf is 2026-06-30, from the title in A1
         currency is USD, from the title in A1
-        asks for vehicle: No column and no title gives the vehicle. The title in A1 says "Example Growth Partners" and the name of the file says "Example Growth": is it one of these?
+        asks for vehicle: No column gives the vehicle. The title in A1 says "Example Growth Partners" and the name of the file says "Example Growth": is it one of these?
         not row 1: It stands over the table.
         not row 2: It is empty.
         not row 4: It is a heading over the rows under it, and says how far they are, not what they are of.
@@ -840,7 +848,7 @@ const FILES: readonly Kept[] = [
         total in row 8: value 31250000.00 agrees
         note C5: Column C, "Prior FV", is not read: it is of an earlier date.
         note E5: Column E, "Change", is not read: it is a change, worked out from other figures.
-        warning G5: Column G, "Reviewer comment", is not read: a value has no place for it. It holds 2 cells.
+        warning G5: Column G, "Reviewer comment", is not read: nothing this portal keeps of a value goes by that name. Choose what it is if it belongs on record. It holds 2 cells.
         note: Amounts are read in thousands, as B3, beside "Currency:" says.
         note: Column B: "Market comps" is read as Market multiple.
         row 6 mark: company Trial Cedar Holdings A6, method valuation_method.market_multiple B6, value 18750000.00 D6, asOf 2026-09-30, vehicle Sample Beach Co-Invest I, L.P., currency USD

@@ -557,7 +557,7 @@ export const syntheticDatasetSchema = z.object({
     .default([]),
   /**
    * What comes next on a live deal, and when a fund's manager is expected to raise the next one
-   * (migration 0102, decision 0041 D33): laid onto the rows of the deals and the funds, so a
+   * (migration 0108, decision 0041 D33): laid onto the rows of the deals and the funds, so a
    * dataset made before them loads as it did.
    */
   nextOfDeals: z

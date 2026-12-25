@@ -9,6 +9,14 @@ export const standardColumns = {
   rowVersion: integer('row_version').notNull().default(1),
 };
 
+/**
+ * On every table an approval of the book writes (migration 0092): the correction that took the row
+ * out of the book. No reader is shown such a row (docs/03 section 1).
+ */
+export const takenOut = {
+  takenOutBy: uuid('taken_out_by'),
+};
+
 /** Lineage columns on any table whose values come from outside (docs/03 section 1). */
 export const lineageColumns = {
   sourceDocumentId: uuid('source_document_id'),

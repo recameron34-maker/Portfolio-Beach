@@ -257,6 +257,8 @@ export async function gatherSources(
   };
   const payments = paymentsOnDate(paid);
 
+  // A value is worked out from the company's figures only where it reports in the position's
+  // currency (docs/08 rule 19.2): one of another is no figure on hand for it.
   const quarters: LoadedQuarter[] = await tx
     .select({
       id: quarter.id,
@@ -270,6 +272,7 @@ export async function gatherSources(
     .where(
       and(
         eq(quarter.investmentId, investmentId),
+        eq(quarter.currency, found.currency),
         eq(quarter.status, APPROVED),
         eq(quarter.isEntrySnapshot, false),
       ),

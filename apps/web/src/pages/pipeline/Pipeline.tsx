@@ -11,6 +11,7 @@ import { meQuery } from '../../app/queries.js';
 import { FilterField } from '../../components/FilterFields.js';
 import { ListBar } from '../../components/ListBar.js';
 import { ListSearch } from '../../components/ListSearch.js';
+import { RecordLogo } from '../../components/RecordLogo.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import { TableWrap } from '../../components/TableWrap.js';
 import {
@@ -27,7 +28,7 @@ import {
   TabNav,
 } from '../../components/ui.js';
 import { WorkflowSpec } from '../../components/WorkflowSpec.js';
-import { formatMoneyM, labelOf, MISSING, plural } from '../../lib/format.js';
+import { formatMoneyMIn, labelOf, MISSING, plural } from '../../lib/format.js';
 import { useListAddress } from '../../lib/list-address.js';
 import { humanizeState } from '../../lib/states.js';
 import { isBehind } from '../../lib/pages.js';
@@ -77,7 +78,11 @@ function drawnOf(rows: readonly OpportunityBoardRow[]): {
 }
 
 /** The target commitment; a deal with none says so to a screen reader and shows the placeholder. */
-function Target({ value }: { value: string | null }): ReactNode {
+function Target({
+  deal: { targetCommitment: value, currency },
+}: {
+  deal: Pick<OpportunityRow, 'targetCommitment' | 'currency'>;
+}): ReactNode {
   return value === null ? (
     <span className="pb-pipe-target is-missing">
       <span aria-hidden="true">{MISSING}</span>
@@ -86,7 +91,7 @@ function Target({ value }: { value: string | null }): ReactNode {
   ) : (
     <span className="pb-pipe-target">
       <span className="pb-visually-hidden">Target </span>
-      {formatMoneyM(value)}
+      {formatMoneyMIn(value, currency)}
     </span>
   );
 }
@@ -132,6 +137,7 @@ function OpportunityCard({ row }: { row: OpportunityBoardRow }): ReactNode {
       data-testid={`opportunity-card-${row.id}`}
       data-tone={agingTone(row.stage, row.daysInStage)}
     >
+      <RecordLogo of="sponsor" name={row.sponsor.name} place="head" />
       <Link className="pb-pipe-card-name" to="/pipeline/$id" params={{ id: row.id }}>
         {row.name}
       </Link>
@@ -152,7 +158,7 @@ function OpportunityCard({ row }: { row: OpportunityBoardRow }): ReactNode {
         {row.owner === null ? 'No deal lead' : row.owner.name}
       </span>
       <span className="pb-pipe-card-row">
-        <Target value={row.targetCommitment} />
+        <Target deal={row} />
         <DaysInStage row={row} />
       </span>
       {flag === null ? null : (
@@ -238,7 +244,7 @@ function ClosedTable({ rows }: { rows: readonly OpportunityRow[] }): ReactNode {
                     <span className="pb-cell-sub">Not recorded</span>
                   </td>
                 ) : (
-                  <NumCell>{formatMoneyM(r.targetCommitment)}</NumCell>
+                  <NumCell>{formatMoneyMIn(r.targetCommitment, r.currency)}</NumCell>
                 )}
                 <td className="pb-nowrap">{r.owner === null ? 'No deal lead' : r.owner.name}</td>
                 {isUndated(r) ? (

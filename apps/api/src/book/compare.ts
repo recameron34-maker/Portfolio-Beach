@@ -7,9 +7,10 @@ import type {
 } from '@pb/contracts';
 import type { Tx } from '@pb/db';
 import { answerTo } from '@pb/validation';
+import { standsNowFor } from '../join/closed.js';
 import type { Asking } from './asked.js';
 import { declinedBefore } from './declined.js';
-import { loadFigureHolders, loadFigures } from './figures.js';
+import { loadFigureHolders, loadFigures, loadWithAmounts } from './figures.js';
 import type { Planned } from './finish.js';
 import { planBook } from './plan.js';
 import type { RowInput } from './plan.js';
@@ -33,6 +34,7 @@ export interface Against {
   tie: TieTolerances;
   sanity: SanityLimits;
   unusualTerms: UnusualTerms;
+  askAboveTimes: string;
   revenueBounds: UnderwritingRevenueBounds;
   irrTolerance: string;
 }
@@ -51,21 +53,43 @@ export interface Compared extends Against {
   sheets?: readonly BookSheetChoice[];
 }
 
-export async function compareRows(tx: Tx, input: Compared): Promise<Planned> {
-  const { sheets, zone, ...against } = input;
+export async function compareRows(tx: Tx, given: Compared): Promise<Planned> {
+  const { sheets, zone, ...against } = given;
+  const input = { ...against, ...(await pastJoins(tx, given)) };
   const { clientIds } = input.sees;
   const kinds = new Set(input.rows.map((row) => row.kind));
   // Payments and notices speak for or against what is asked of the rows that state a total.
   const isAsked = sheets !== undefined && (kinds.has('holding') || kinds.has('commitment'));
   const beside: BookKind[] = isAsked ? ['cash_flow', 'notice'] : [];
   return planBook({
-    ...against,
+    ...input,
     record: await loadRecord(tx, kinds, clientIds, zone),
     figureHolders: await loadFigureHolders(tx, input.rows, clientIds),
     notes: await notesOf(tx, input.rows, zone),
     figuresOf: (holders) => loadFigures(tx, new Set([...kinds, ...beside]), holders, clientIds),
+    withAmounts: (records) => loadWithAmounts(tx, records, clientIds),
     ...(sheets === undefined ? {} : { asking: askingOf(tx, sheets, clientIds) }),
   });
+}
+
+/**
+ * The rows and what was said of their names, with the record that stands now for each one that was
+ * joined with another since: "it is that one" is still true of a record under its new name.
+ */
+async function pastJoins(
+  tx: Tx,
+  { rows, names }: Pick<Compared, 'rows' | 'names'>,
+): Promise<Pick<Compared, 'rows' | 'names'>> {
+  const now = await standsNowFor(
+    tx,
+    [...rows, ...names].flatMap(({ recordId }) => recordId ?? []),
+  );
+  if (now.size === 0) return { rows, names };
+  const led = <T extends { recordId?: string | null }>(one: T): T => {
+    const to = now.get(one.recordId ?? '');
+    return to === undefined ? one : { ...one, recordId: to };
+  };
+  return { rows: rows.map(led), names: names.map(led) };
 }
 
 /** What the person said about each sheet: a yes is a no for the rows it was taken back for. */
@@ -78,8 +102,10 @@ const askingOf = (
     const choice = sheets.find((one) => one.sheet === sheet);
     const said = answerTo(choice, question);
     const isApart = row !== undefined && choice?.except?.[question]?.includes(row) === true;
-    return said === 'yes' && isApart ? 'no' : said;
+    return said !== null && isApart ? 'no' : said;
   },
+  isApart: (sheet, question, row) =>
+    sheets.find((one) => one.sheet === sheet)?.except?.[question]?.includes(row) === true,
   declined: (holders) =>
     declinedBefore(
       tx,

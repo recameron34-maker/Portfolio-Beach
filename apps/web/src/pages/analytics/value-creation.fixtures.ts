@@ -141,6 +141,34 @@ export function saltmarsh(overrides: Partial<ValueCreationPosition> = {}): Value
 }
 
 /**
+ * The same position kept in euros, as the view of all positions has it in US dollars (docs/08 rule
+ * 19.7): 10.0 paid in at 1.20, 2.0 received at 1.05 and 22.5 of value at 1.12 are 12.0, 2.1 and
+ * 25.2, a gain of 15.3. The parts of its gain in euros come to 16.24 at the 1.12 of the day of its
+ * value, so the exchange rate is the rest, -0.94.
+ */
+export const saltmarshInEuros = (
+  overrides: Partial<ValueCreationPosition> = {},
+): ValueCreationPosition =>
+  saltmarsh({
+    converted: { from: 'EUR' },
+    invested: '12000000',
+    distributions: '2100000',
+    nav: '25200000',
+    grossMoic: '2.275',
+    gain: '15300000',
+    gainByDriver: {
+      ebitdaGrowth: '11200000',
+      multipleExpansion: '2912000',
+      debtPaydown: '1344000',
+      other: '784000',
+      exchangeRate: '-940000',
+      revenueGrowth: '5376000',
+      marginChange: '5824000',
+    },
+    ...overrides,
+  });
+
+/**
  * Fixture 19 case 3 in millions (90 - 35 + 40 = 95 of company equity value) at a stake of
  * 20 / 300: 6,000,000 - 2,333,333.33 + 2,666,666.67 of ours. Our mark grew 5% against EBITDA
  * growth of 16.7% and equity value growth of 31.7%, so mark and timing is negative:

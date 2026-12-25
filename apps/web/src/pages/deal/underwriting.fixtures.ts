@@ -117,6 +117,7 @@ const marked = (amount: string): UnderwritingInputs['reported'] => ({
 export function inputsFixture(overrides: Partial<UnderwritingInputs> = {}): UnderwritingInputs {
   const current = {
     periodEnd: '2023-06-30',
+    currency: 'USD',
     revenueLtm: '320000000.00',
     ebitdaLtm: '65000000.00',
     netDebt: '120000000.00',
@@ -126,6 +127,7 @@ export function inputsFixture(overrides: Partial<UnderwritingInputs> = {}): Unde
     isActive: true,
     entry: {
       periodEnd: '2021-06-30',
+      currency: 'USD',
       ebitdaLtm: '40000000.00',
       ev: '400000000.00',
       netDebt: '150000000.00',
@@ -134,6 +136,7 @@ export function inputsFixture(overrides: Partial<UnderwritingInputs> = {}): Unde
     quarters: [
       {
         periodEnd: '2022-12-31',
+        currency: 'USD',
         revenueLtm: '290000000.00',
         ebitdaLtm: '60000000.00',
         netDebt: '125000000.00',
@@ -141,6 +144,7 @@ export function inputsFixture(overrides: Partial<UnderwritingInputs> = {}): Unde
       // No approved EBITDA in March: a gap in the line, never a zero.
       {
         periodEnd: '2023-03-31',
+        currency: 'USD',
         revenueLtm: '310000000.00',
         ebitdaLtm: null,
         netDebt: '122000000.00',
@@ -167,6 +171,16 @@ export function inputsFixture(overrides: Partial<UnderwritingInputs> = {}): Unde
     irrFlag: null,
     yieldToMaturity: null,
     ...overrides,
+  };
+}
+
+/** The same figures of a company that reports in another currency: its entry, its quarter, its quarters. */
+export function reportedIn(currency: string): Partial<UnderwritingInputs> {
+  const { entry, current, quarters } = inputsFixture();
+  return {
+    entry: entry === null ? null : { ...entry, currency },
+    current: current === null ? null : { ...current, currency },
+    quarters: quarters.map((quarter) => ({ ...quarter, currency })),
   };
 }
 

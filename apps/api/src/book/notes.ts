@@ -8,7 +8,7 @@ import { LOCATOR } from './staged.js';
  * What was said beside a record (decision 0041, D23). A cash flow, a notice and a value that is
  * locked keep no note of their own: it stays on the row that gave it, in the staging tables, and
  * is read from there. The last row that said one of a record counts, and a form that empties it
- * takes it off.
+ * takes it off. What a file said that was taken back is not said any more.
  */
 
 /** The kinds whose record has no place for a note, or none that changes once it is locked. */
@@ -52,7 +52,7 @@ export async function notesFromRows(
       from about a
       join stg.intake_row r on r.id = a.row_id
       join stg.intake_file f on f.id = r.intake_file_id
-     where r.status = 'promoted' and f.source in ('book', 'entry')
+     where r.status = 'promoted' and r.taken_out_by is null and f.source in ('book', 'entry')
        and (r.payload -> 'values' ->> 'note' is not null or r.payload -> 'given' @> '["note"]'::jsonb)
        and coalesce(r.payload -> 'values' ->> 'asOf' = a.day, true)
      order by a.id, r.promoted_at desc, r.updated_at desc, r.id`);

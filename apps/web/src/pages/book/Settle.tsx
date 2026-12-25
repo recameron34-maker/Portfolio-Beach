@@ -1,14 +1,14 @@
 import { useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Dropdown, Field as FluentField, Option } from '@fluentui/react-components';
+import { Button, Dropdown, Field as FluentField, Option } from '@fluentui/react-components';
 import { Link } from '@tanstack/react-router';
 import { bookScale } from '@pb/contracts';
 import type { BookChoices, BookReading, BookRow, BookSheet } from '@pb/contracts';
 import { bookField } from '@pb/validation';
 import type { BookField } from '@pb/validation';
 import { taxonomyQuery } from '../../app/queries.js';
-import { Badge, Card, SectionHeader } from '../../components/ui.js';
+import { Card, SectionHeader } from '../../components/ui.js';
 import { upperFirst } from '../../lib/format.js';
 import { sayable } from '../../lib/offered.js';
 import { termsOf } from '../pipeline/pipeline.js';
@@ -16,6 +16,7 @@ import { AnswerButtons, AnswerChoice } from './AnswerButtons.js';
 import {
   answersOfList,
   answersTo,
+  isAboutSigns,
   isAboutTotals,
   listAsked,
   mayBeEmpty,
@@ -34,14 +35,17 @@ import {
 } from './book.js';
 import type { NameItem, NeedItem } from './book.js';
 import {
+  rowsLeftOut,
   saidColumn,
   saidFact,
   saidName,
   sayColumn,
   sayFact,
   sayName,
+  sayRowsLeftOut,
   sayScale,
 } from './choices.js';
+import type { Place } from './choices.js';
 import { ColumnChoice } from './ColumnChoice.js';
 import { FieldInput } from './FieldInput.js';
 import { asTyped, readTyped } from './form-values.js';
@@ -51,9 +55,26 @@ import type { HeldFile } from './held-files.js';
 import { KindChoice } from './KindChoice.js';
 import { useMay } from './may.js';
 import { nameOf, useKnownRecords } from './names.js';
+import { OpenHeldQuestion } from './OpenHeldQuestion.js';
+import { PairAnswer, PairsQuestion } from './PairsQuestion.js';
+import { Question } from './Question.js';
 import { FROM_ANSWER } from './row-views.js';
-import { problemReasons, questionsNow, rowsWithProblems } from './settle.js';
+import type { ShowRows } from './row-views.js';
+import {
+  groupsOf,
+  isLeftOut,
+  isPair,
+  LARGE_FILE,
+  oneOfEach,
+  problemReasons,
+  questionsNow,
+  reasonTitle,
+  rowsNaming,
+  rowsWithProblems,
+  saidPair,
+} from './settle.js';
 import type { ProblemReason } from './settle.js';
+import { SignsQuestion } from './SignsQuestion.js';
 import { SubjectAnswer } from './SubjectAnswer.js';
 import type { OnSaid } from './SubjectAnswer.js';
 import './book.css';
@@ -67,36 +88,6 @@ const FIGURES: ReadonlySet<BookField['type']> = new Set([
   'quantity',
   'count',
 ]);
-
-/** One question: its words at the left, its answer at the right, and a word once it is settled. */
-function Question({
-  answered,
-  children,
-  meta,
-  about,
-  answer,
-}: {
-  answered: boolean;
-  children: ReactNode;
-  meta?: ReactNode;
-  /** What it is asked about, one by one. */
-  about?: ReactNode;
-  answer: ReactNode;
-}): ReactNode {
-  return (
-    <li className="pb-book-question">
-      <div className="pb-book-question-words">
-        <span className="pb-book-question-text">{children}</span>
-        {meta === undefined ? null : <span className="pb-meta">{meta}</span>}
-        {about}
-      </div>
-      <div className="pb-book-question-answer">{answer}</div>
-      <span className="pb-book-question-state">
-        {answered ? <Badge tone="good">Settled</Badge> : null}
-      </span>
-    </li>
-  );
-}
 
 /** Where the reader's words about a word of the file start to list the values it could be. */
 const VALUES_FOLLOW = [' Which is it: ', ' Which are they: '];
@@ -299,7 +290,7 @@ function TotalsQuestion({
   settled: boolean;
   choices: BookChoices;
   onSay: (next: (choices: BookChoices) => BookChoices) => void;
-  onShow: (view: string) => void;
+  onShow: ShowRows;
 }): ReactNode {
   const question = item.field;
   if (!isAboutTotals(question)) return null;
@@ -459,12 +450,6 @@ function NeedQuestion({
   );
 }
 
-/** How many rows a name stands in, so the person knows what an answer reaches. */
-const rowsNaming = (reading: BookReading, item: NameItem): number =>
-  reading.rows.filter((row) =>
-    row.links.some((link) => link.party === item.party && link.name === item.name),
-  ).length;
-
 function NameQuestion({
   item,
   answered,
@@ -482,6 +467,7 @@ function NameQuestion({
   onSay: (next: (choices: BookChoices) => BookChoices) => void;
 }): ReactNode {
   const said = saidName(choices, item.party, item.name);
+  const pair = isPair(item) ? saidPair(choices, item) : null;
   const [only, ...more] = item.candidates;
   const known = more.length === 0 ? only : undefined;
   const words = partyWord(item.party);
@@ -497,8 +483,13 @@ function NameQuestion({
       <>
         Is <strong>{item.name}</strong> the same as <strong>{known.name}</strong>?
       </>
-    ) : only === undefined ? (
+    ) : item.otherName !== undefined ? (
       // Two names of the file itself. There is no record yet that one of them could be.
+      <>
+        Is <strong>{item.name}</strong> the same as <strong>{item.otherName}</strong>, which this
+        file has too?
+      </>
+    ) : only === undefined ? (
       (item.reason ?? `"${item.name}" is close to another name in this file.`)
     ) : (
       <>
@@ -510,12 +501,16 @@ function NameQuestion({
       answered={answered}
       meta={`${words.charAt(0).toUpperCase()}${words.slice(1)}, in ${rowsText(rowsNaming(reading, item))}`}
       answer={
-        <AnswerButtons
-          label={`What ${item.name} is`}
-          answers={answers}
-          given={said}
-          onAnswer={(recordId) => onSay((c) => sayName(c, item.party, item.name, recordId))}
-        />
+        only === undefined && item.otherName !== undefined ? (
+          <PairAnswer item={item} given={pair} onSay={onSay} />
+        ) : (
+          <AnswerButtons
+            label={`What ${item.name} is`}
+            answers={answers}
+            given={said}
+            onAnswer={(recordId) => onSay((c) => sayName(c, item.party, item.name, recordId))}
+          />
+        )
       }
     >
       {text}
@@ -524,7 +519,7 @@ function NameQuestion({
   );
 }
 
-/** Reasons said in full; the rows themselves tell the rest. */
+/** Reasons of a paper said in full; its figures tell the rest. */
 const REASONS_SHOWN = 4;
 
 /** What to do about rows that cannot be added: a record that is missing is added, a cell corrected. */
@@ -556,8 +551,8 @@ function whatToDo(reasons: readonly ProblemReason[], one: boolean, paper: boolea
     : 'Correct them in the file and add the file again, or leave the rows out.';
 }
 
-/** The rows that cannot be added for a reason of their own, with the reasons and the way to them. */
-function ProblemRows({
+/** What of a paper cannot be added for a reason of its own, with the reasons and the way to it. */
+function ProblemsOfPaper({
   reading,
   rows,
   onShow,
@@ -569,13 +564,12 @@ function ProblemRows({
   const reasons = problemReasons(reading);
   const [first] = reasons;
   const one = rows === 1;
-  const paper = isPaper(reading);
   // A paper that is one record is not a row of anything.
-  const isOneRecord = paper && reading.rows.length === 1;
+  const isOneRecord = reading.rows.length === 1;
   return (
     <Question
       answered={false}
-      meta={whatToDo(reasons, one, paper)}
+      meta={whatToDo(reasons, one, true)}
       answer={
         <button type="button" className="pb-btn-quiet" onClick={onShow}>
           Show {one ? 'it' : 'them'}
@@ -605,6 +599,103 @@ function ProblemRows({
   );
 }
 
+/** Rows that are held back for one reason, with what a press does for all of them. */
+function RowsHeldBack({
+  reason,
+  reading,
+  answered,
+  onSay,
+  onShow,
+}: {
+  reason: ProblemReason;
+  reading: BookReading;
+  /** A press has dealt with them already: they stand here until the file is read again. */
+  answered: boolean;
+  onSay: (next: (choices: BookChoices) => BookChoices) => void;
+  onShow: ShowRows;
+}): ReactNode {
+  const { rows, about, words } = reason;
+  const [first] = about;
+  const one = rows === 1;
+  const each = oneOfEach(reason);
+  const leaveOut = (which: readonly Place[]): void =>
+    onSay((c) => sayRowsLeftOut(c, reading.sheets, which, true));
+  // With one sheet its name says nothing.
+  const place =
+    first === undefined || reading.sheets.length < 2
+      ? count(first?.row ?? 0)
+      : `${count(first.row)} of ${first.sheet}`;
+  return (
+    <Question
+      answered={answered}
+      meta={
+        answered ? 'Done. The file is read again without them.' : whatToDo([reason], one, false)
+      }
+      answer={
+        <span className="pb-actions">
+          {each === null ? null : (
+            <>
+              <Button size="small" onClick={() => leaveOut(each.last)}>
+                Keep the last {one ? 'one' : 'of each'}
+              </Button>
+              <Button size="small" onClick={() => leaveOut(each.first)}>
+                Keep the first {one ? 'one' : 'of each'}
+              </Button>
+            </>
+          )}
+          <Button size="small" onClick={() => leaveOut(about)}>
+            Leave {one ? 'it' : 'them'} out
+          </Button>
+          <button
+            type="button"
+            className="pb-btn-quiet"
+            onClick={() => onShow('problem', one ? undefined : about)}
+          >
+            Show {one ? 'it' : 'them'}
+          </button>
+        </span>
+      }
+    >
+      <strong>{reasonTitle(reason)}</strong>
+      {words === '' ? null : (
+        <span className="pb-book-reasons">
+          <span>
+            {one ? `Row ${place}: ` : `For example row ${place}: `}
+            {words}
+          </span>
+        </span>
+      )}
+    </Question>
+  );
+}
+
+/** Rows the person has left out here, and the way back for them. */
+function LeftOutByYou({
+  reading,
+  choices,
+  onSay,
+}: {
+  reading: BookReading;
+  choices: BookChoices;
+  onSay: (next: (choices: BookChoices) => BookChoices) => void;
+}): ReactNode {
+  const out = rowsLeftOut(choices);
+  if (out.length === 0) return null;
+  const one = out.length === 1;
+  return (
+    <p className="pb-note" data-testid="left-out-by-you">
+      You left {rowsText(out.length)} of this file out.{' '}
+      <button
+        type="button"
+        className="pb-btn-quiet"
+        onClick={() => onSay((c) => sayRowsLeftOut(c, reading.sheets, out, false))}
+      >
+        Take {one ? 'it' : 'them'} back in
+      </button>
+    </p>
+  );
+}
+
 /** Questions shown at first: more than a person settles without a pause. */
 const FIRST_QUESTIONS = 12;
 
@@ -622,31 +713,54 @@ export function SettleSection({
   file: HeldFile;
   reading: BookReading;
   settled: boolean;
-  /** Shows some of the rows, by the key of a view. */
-  onShow: (view: string) => void;
+  onShow: ShowRows;
   onSaid: OnSaid;
 }): ReactNode {
   const [all, setAll] = useState(false);
   /** What had been said when the file was read as it is shown. */
   const [readWith, setReadWith] = useState<BookChoices>({});
   if (settled && readWith !== file.choices) setReadWith(file.choices);
-  const questions = questionsNow(file.asked, file.choices, reading, readWith);
+  const asked = questionsNow(file.asked, file.choices, reading, readWith);
+  const questions = groupsOf(asked);
   const shown = all ? questions : questions.slice(0, FIRST_QUESTIONS);
   const list = useRef<HTMLUListElement>(null);
   const goOn = useGoOn(shown.length, (at) => list.current?.children[at]);
-  const problems = rowsWithProblems(reading);
-  if (questions.length === 0 && problems === 0) return null;
-  const left = questions.filter((one) => !one.answered).length + (problems > 0 ? 1 : 0);
-  const sheetNamed = reading.sheets.filter((sheet) => sheet.use).length > 1;
   const paper = isPaper(reading);
+  const problems = rowsWithProblems(reading);
+  const reasons = paper ? [] : problemReasons(reading);
+  if (questions.length === 0 && problems === 0 && rowsLeftOut(file.choices).length === 0)
+    return null;
+  const isOpen = (one: (typeof questions)[number]): boolean =>
+    'pairs' in one ? one.pairs.some(({ answered }) => !answered) : !one.answered;
+  const isDone = (reason: ProblemReason): boolean => isLeftOut(reason, file.choices);
+  const openReasons = reasons.filter((reason) => !isDone(reason)).length;
+  const left = questions.filter(isOpen).length + (paper ? Number(problems > 0) : openReasons);
+  const sheetNamed = reading.sheets.filter((sheet) => sheet.use).length > 1;
   const onSay = (next: (choices: BookChoices) => BookChoices): void => say(file.key, next);
   return (
     <Card testId="to-settle">
       <SectionHeader aside={left === 0 ? 'All settled' : `${count(left)} left`}>
         To settle
       </SectionHeader>
+      {left > 0 && reading.rows.length > LARGE_FILE ? (
+        <p className="pb-meta pb-book-settle-lead">
+          Each answer holds for every row it names. You can also add what is ready now and settle
+          the rest later: your answers wait in this tab until the file is added.
+        </p>
+      ) : null}
       <ul ref={list} className="pb-item-list" aria-label="To settle">
-        {shown.map(({ item, answered, notTaken }) => {
+        {shown.map((question) => {
+          if ('pairs' in question)
+            return (
+              <PairsQuestion
+                key="pairs"
+                pairs={question.pairs}
+                reading={reading}
+                choices={file.choices}
+                onSay={onSay}
+              />
+            );
+          const { item, answered, notTaken } = question;
           if (item.is === 'name')
             return (
               <NameQuestion
@@ -661,6 +775,31 @@ export function SettleSection({
             );
           const sheet = reading.sheets.find((one) => one.name === item.sheet);
           if (sheet === undefined) return null;
+          if (item.is === 'need' && item.field === 'openHeld')
+            return (
+              <OpenHeldQuestion
+                key={item.key}
+                item={item}
+                answered={answered}
+                reading={reading}
+                settled={settled}
+                choices={file.choices}
+                onSay={onSay}
+              />
+            );
+          if (item.is === 'need' && isAboutSigns(item.field))
+            return (
+              <SignsQuestion
+                key={item.key}
+                item={item}
+                answered={answered}
+                reading={reading}
+                sheetNamed={sheetNamed}
+                settled={settled}
+                choices={file.choices}
+                onSay={onSay}
+              />
+            );
           if (item.is === 'need' && isAboutTotals(item.field))
             return (
               <TotalsQuestion
@@ -704,9 +843,19 @@ export function SettleSection({
             />
           );
         })}
-        {problems === 0 ? null : (
-          <ProblemRows reading={reading} rows={problems} onShow={() => onShow('problem')} />
-        )}
+        {reasons.map((reason) => (
+          <RowsHeldBack
+            key={reason.key}
+            reason={reason}
+            reading={reading}
+            answered={isDone(reason)}
+            onSay={onSay}
+            onShow={onShow}
+          />
+        ))}
+        {paper && problems > 0 ? (
+          <ProblemsOfPaper reading={reading} rows={problems} onShow={() => onShow('problem')} />
+        ) : null}
       </ul>
       {shown.length < questions.length ? (
         <p className="pb-note">
@@ -722,6 +871,7 @@ export function SettleSection({
           </button>
         </p>
       ) : null}
+      <LeftOutByYou reading={reading} choices={file.choices} onSay={onSay} />
     </Card>
   );
 }

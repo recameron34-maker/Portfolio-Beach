@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import type { PositionSecurities, SecurityHolding, SecurityRight } from '@pb/contracts';
 import { taxonomyQuery } from '../../app/queries.js';
 import { KeyValueTable, Subhead } from '../../components/ui.js';
+import { useAmounts } from '../../lib/amounts.js';
 import { formatDate, joinList, labelOf } from '../../lib/format.js';
 import { useActionLog } from '../../lib/workflow.js';
 import { ofInvestment } from '../book/of-investment.js';
@@ -36,6 +37,7 @@ function useListWords(): ListWords {
 
 /** A term's value, with why it is known where nobody gave it, or that nobody has. */
 function TermValue({ row, says }: { row: TermRow; says: ListWords['says'] }): ReactNode {
+  const { words } = useAmounts();
   if (row.isMissing) {
     const why = unsaidWords(row.field);
     return (
@@ -47,7 +49,7 @@ function TermValue({ row, says }: { row: TermRow; says: ListWords['says'] }): Re
   }
   return (
     <>
-      <span title={says(row.code)}>{row.text}</span>
+      <span title={says(row.code)}>{words(row.text)}</span>
       {row.note === undefined ? null : <span className="pb-cell-sub">{row.note}</span>}
     </>
   );
@@ -124,6 +126,7 @@ function Rights({
 
 /** How what we hold came to us, and what a share of it is worth at the value on record. */
 function Holding({ cls, answer }: { cls: SecurityHolding; answer: PositionSecurities }): ReactNode {
+  const { words } = useAmounts();
   const moved = answer.movements.filter(({ classId }) => classId === cls.classId);
   const worth = worthWords(cls, answer);
   if (moved.length === 0 && worth === null) return null;
@@ -135,14 +138,14 @@ function Holding({ cls, answer }: { cls: SecurityHolding; answer: PositionSecuri
           {moved.map((one) => (
             <li key={one.id}>
               <p>
-                {formatDate(one.movementDate)}: {movementWords(one, cls)}
+                {formatDate(one.movementDate)}: {words(movementWords(one, cls))}
               </p>
               <SourceLine source={one.source} />
             </li>
           ))}
         </ul>
       )}
-      {worth === null ? null : <p className="pb-deal-note">{worth}</p>}
+      {worth === null ? null : <p className="pb-deal-note">{words(worth)}</p>}
     </>
   );
 }

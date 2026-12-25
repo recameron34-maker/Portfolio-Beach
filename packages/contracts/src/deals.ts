@@ -119,6 +119,12 @@ export const fundLastDecision = z.object({
 });
 export type FundLastDecision = z.infer<typeof fundLastDecision>;
 
+/** One commitment of ours in the currency it was made in, which need not be the one of the fund. */
+export const ownCommitment = s.fundCommitmentRow
+  .omit({ converted: true })
+  .extend({ currency: z.string() });
+export type OwnCommitment = z.infer<typeof ownCommitment>;
+
 export const earlierFund = fundComingBack.extend({
   id: s.uuid,
   name: z.string(),
@@ -130,7 +136,7 @@ export const earlierFund = fundComingBack.extend({
   isPrevious: z.boolean(),
   lastDecision: fundLastDecision.nullable(),
   /** Our commitments to it, with what each has returned. */
-  commitments: z.array(s.fundCommitmentRow),
+  commitments: z.array(ownCommitment),
 });
 export type EarlierFund = z.infer<typeof earlierFund>;
 
@@ -145,8 +151,8 @@ export const comingBackRow = fundComingBack.extend({
   fund: namedRef,
   vintage: z.number().int().nullable(),
   sponsor: namedRef,
-  ourCommitment: s.decimalString.nullable(),
-  currency: z.string(),
+  /** What we committed to it, added up by the currency it was committed in; empty for nothing. */
+  ourCommitments: z.array(z.object({ currency: z.string(), amount: s.decimalString })),
   /** Past, within the months config pipeline.comingBack names, later, or no day on record. */
   when: z.enum(['due', 'soon', 'later', 'unknown']),
   lastDecision: fundLastDecision.nullable(),
@@ -457,8 +463,8 @@ export type BackgroundCheckCommandBody = z.infer<typeof backgroundCheckCommandBo
 
 /* ---- Papers from the record ---- */
 
-export const paperKind = z.enum(['committee', 'first_look']);
-export type PaperKind = z.infer<typeof paperKind>;
+export const dealPaperKind = z.enum(['committee', 'first_look']);
+export type DealPaperKind = z.infer<typeof dealPaperKind>;
 
 export const paperPart = z.object({
   /** A key of config/deal_papers.json. */
@@ -466,7 +472,7 @@ export const paperPart = z.object({
   title: z.string(),
   /** What belongs in it, for the person who writes it. */
   help: z.string(),
-  papers: z.array(paperKind),
+  papers: z.array(dealPaperKind),
   words: z.string().nullable(),
   writtenBy: c.person.nullable(),
   writtenAt: timestamp.nullable(),
@@ -477,7 +483,7 @@ export type PaperPart = z.infer<typeof paperPart>;
 
 export const paperVersion = z.object({
   id: s.uuid,
-  kind: paperKind,
+  kind: dealPaperKind,
   version: z.number().int(),
   fileName: z.string(),
   byteSize: z.number().int(),
@@ -560,9 +566,9 @@ export const paperPartBody = z
   })
   .strict();
 export type PaperPartBody = z.infer<typeof paperPartBody>;
-export const paperBody = z.object({ kind: paperKind }).strict();
+export const paperBody = z.object({ kind: dealPaperKind }).strict();
 export type PaperBody = z.infer<typeof paperBody>;
-export const paperDraftQuery = z.object({ kind: paperKind }).strict();
+export const paperDraftQuery = z.object({ kind: dealPaperKind }).strict();
 
 /* ---- What stands beside a deal on its page ---- */
 

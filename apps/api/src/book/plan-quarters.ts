@@ -4,10 +4,11 @@ import { bookFieldsOf } from '@pb/validation';
 import { fmtDate } from '../common/dates.js';
 import { fmtPct } from '../common/format.js';
 import { APPROVED, QUARTERLY_FIGURE_KEYS } from '../intake/promote.js';
+import { hasAmount, putRight } from './currency.js';
 import { isEquity } from './finish.js';
 import { linkFigure, meantBy } from './holders.js';
 import { listNames } from './links.js';
-import { NAMING, finding, holderName, mention, statedBeginning } from './model.js';
+import { NAMING, finding, holderName, labelOf, mention, statedBeginning } from './model.js';
 import type { DraftRow, Facts, Position, QuarterOnRecord, Text } from './model.js';
 import { afterItEnded } from './plan-positions.js';
 import { sameRecord } from './plan-stated.js';
@@ -77,7 +78,6 @@ function readQuarterEnd(plan: Plan, row: DraftRow): void {
 function linkCompany(plan: Plan, row: DraftRow, at: Text): void {
   const vehicle = plan.party(row, 'vehicle');
   const company = plan.party(row, 'company');
-  plan.currency(row, vehicle);
   // A name that a person has to settle first is not read as a gap.
   if (company === null || (vehicle === null && (row.values.vehicle ?? null) !== null)) return;
   const held = plan.positions.running(company, vehicle, at);
@@ -97,7 +97,6 @@ function linkCompany(plan: Plan, row: DraftRow, at: Text): void {
   const from = plan.heldFigure(row);
   const own = keep.filter((position) => position === from);
   const all = plan.positions.useEvery(row, company, vehicle, own.length > 0 ? own : keep);
-  for (const position of all) plan.currency(row, position.vehicle);
   row.subject = all[0] ?? null;
   row.holders.push(...all);
   if (from !== null && !row.holders.includes(from)) row.holders.push(from);
@@ -116,7 +115,10 @@ function isLoan(row: DraftRow, loans: readonly Position[]): void {
 /* ---- What of it is on record ---- */
 
 /** The figures of a quarter and what is said beside them. */
-const KEPT: ReadonlySet<string> = new Set([...QUARTERLY_FIGURE_KEYS, 'commentary']);
+export const KEPT_OF_QUARTER: ReadonlySet<string> = new Set([
+  ...QUARTERLY_FIGURE_KEYS,
+  'commentary',
+]);
 /** Whether it is the quarter the investment is measured from. */
 const AT_ENTRY = 'atEntry';
 
@@ -143,14 +145,14 @@ function compareQuarter(plan: Plan, row: DraftRow): void {
   };
   const missing: Position[] = [];
   for (const position of positions) {
-    const existing = onRecord(plan, position, date);
+    const existing = quarterAt(plan, position, date);
     row.figure ??= existing?.id ?? null;
     const approved = existing?.status === APPROVED ? existing : null;
     if (approved === null) missing.push(position);
     if (atEntry && !isTheOne(plan, row, position, date)) return;
     const figures: Facts = {};
     for (const { key, label } of bookFieldsOf(row.kind)) {
-      if (!KEPT.has(key) || !plan.speaks(row, key)) continue;
+      if (!KEPT_OF_QUARTER.has(key) || !plan.speaks(row, key)) continue;
       const after = row.values[key] ?? null;
       const agreed = plan.agrees(row, `quarter|${position.id}|${date}|${key}`, after, {
         field: key,
@@ -163,6 +165,10 @@ function compareQuarter(plan: Plan, row: DraftRow): void {
       figures[key] = after;
       if (approved !== null) differ(key, { position, before, after });
     }
+    const currency = putRight(row, existing);
+    if (approved !== null && currency !== null)
+      differ('currency', { position, before: approved.currency, after: currency });
+    if (!inOneCurrency(plan, row, position, date)) return;
     const twin = plan.twinOf(row, `quarter|${position.id}|${date}`);
     if (twin !== null) keptAsOne(row, twin, 'quarter');
     const moves = movesEntry(row, existing);
@@ -171,7 +177,7 @@ function compareQuarter(plan: Plan, row: DraftRow): void {
       const [before, after] = atEntry ? [null, 'true'] : ['true', null];
       differ(AT_ENTRY, { position, before, after });
     }
-    if (Object.keys(figures).length === 0 && !moves) continue;
+    if (Object.keys(figures).length === 0 && !moves && currency === null) continue;
     const putsRight =
       existing?.isEntrySnapshot === true && !(atEntry && fillsGaps(existing, figures));
     if (existing !== null && !mayChange(row, existing, figures, putsRight)) return;
@@ -180,6 +186,7 @@ function compareQuarter(plan: Plan, row: DraftRow): void {
       position,
       periodEnd: date,
       figures,
+      currency,
       existing,
       atEntry,
       putsRight,
@@ -212,8 +219,18 @@ function ownQuarter(plan: Plan, row: DraftRow, date: string): boolean {
   });
 }
 
+/** Two rows about one quarter give its figures in one currency. */
+function inOneCurrency(plan: Plan, row: DraftRow, position: Position, date: string): boolean {
+  if (!hasAmount(row)) return true;
+  return plan.agrees(row, `quarter|${position.id}|${date}|currency`, row.currency, {
+    field: 'currency',
+    label: labelOf(row, 'currency'),
+    about: `${holderName(position)} at ${fmtDate(date)}`,
+  });
+}
+
 /** The quarter of an investment on record, also when its books closed a few days beside it. */
-function onRecord(plan: Plan, position: Position, date: string): QuarterOnRecord | null {
+export function quarterAt(plan: Plan, position: Position, date: string): QuarterOnRecord | null {
   const all = plan.figures.quarters.get(position.id) ?? [];
   const { quarterTolerance } = plan.input;
   return (

@@ -1,7 +1,8 @@
 import { D } from '@pb/calc';
 import { bookFieldsOf } from '@pb/validation';
 import { fmtDate } from '../common/dates.js';
-import { entityName, finding } from './model.js';
+import { hasAmount, putRight } from './currency.js';
+import { entityName, finding, labelOf } from './model.js';
 import type { DraftRow, Facts, FundHolding } from './model.js';
 import type { Plan } from './plan.js';
 import { dateOfFigures, keptAsOne } from './stated.js';
@@ -23,19 +24,31 @@ export function compareHeld(plan: Plan, row: DraftRow): void {
   if (asOf === null) return emptiedWithoutDate(row, holding);
   const on = fmtDate(asOf);
   const replaces = holding.dated.find((held) => held.asOf === asOf) ?? null;
+  const about = `${entityName(holding)} at ${on}`;
   const figures: Facts = {};
   const changes: DraftRow['changes'] = [];
   for (const { key, label } of bookFieldsOf(row.kind)) {
     if (!HELD_FIGURES.has(key) || !plan.speaks(row, key)) continue;
     const after = row.values[key] ?? null;
-    const about = `${entityName(holding)} at ${on}`;
     const said = `held|${holding.id}|${asOf}|${key}`;
     if (!plan.agrees(row, said, after, { field: key, label, about })) continue;
     figures[key] = after;
     const before = replaces?.figures[key] ?? null;
     if (before !== after) changes.push({ label: `${label} at ${on}`, field: key, before, after });
   }
-  if (Object.keys(figures).length === 0) return;
+  const field = 'currency';
+  const label = labelOf(row, field);
+  const currency = putRight(row, replaces);
+  if (currency !== null)
+    changes.push({
+      label: `${label} at ${on}`,
+      field,
+      before: replaces?.currency ?? null,
+      after: currency,
+    });
+  if (Object.keys(figures).length === 0 && currency === null) return;
+  const said = `held|${holding.id}|${asOf}|${field}`;
+  if (hasAmount(row) && !plan.agrees(row, said, row.currency, { field, label, about })) return;
   if (holding.onRecord) row.changes.push(...changes);
   const twin = plan.twinOf(row, `held|${holding.id}|${asOf}`);
   if (twin !== null) keptAsOne(row, twin, 'fund holding');

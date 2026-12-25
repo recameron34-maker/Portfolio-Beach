@@ -361,7 +361,10 @@ describe('a book with one position of each gap', () => {
       fund_terms: '1 of 4',
       securities: '0 of 12',
     });
-    expect(data.lines.map(({ need }) => need)).toEqual(BOOK_NEEDS);
+    // A book kept in US dollars alone needs no exchange rate, so it does not hear of one.
+    expect(data.lines.map(({ need }) => need)).toEqual(
+      BOOK_NEEDS.filter((need) => need !== 'exchange_rate'),
+    );
     for (const line of data.lines)
       expect(itemsOf(data, line.need), line.need).toHaveLength(line.of - line.has);
   });

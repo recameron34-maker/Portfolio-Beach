@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import { Button, Field, Input, Select, useRestoreFocusTarget } from '@fluentui/react-components';
+import { Link } from '@tanstack/react-router';
 import { TableWrap } from '../components/TableWrap.js';
 import {
   Badge,
@@ -16,52 +17,19 @@ import { downloadBytes } from '../lib/download.js';
 import { plural } from '../lib/format.js';
 import { useDesk, useDeskView } from './desk-context.js';
 import { FirmMark } from './PrivateBar.js';
-import { RefusedError, SignedOutError } from './server.js';
+import { LOGOS_LINK } from './nav.js';
+import { openedHere, PICTURES } from './pictures.js';
 import type { ActivityEvent, Member } from './server.js';
 import { Ask, Said, Unread, VersionTable } from './team-parts.js';
 import type { Outcome } from './team-parts.js';
+import { useAction } from './use-action.js';
 import { useStore } from './use-store.js';
 import { BOOK_FILE, bookFileName, downloadVersion } from './version-file.js';
-import {
-  activityDetail,
-  momentOf,
-  SEAT_WORDS,
-  saveSign,
-  sizeOf,
-  versionLine,
-  wordsOf,
-} from './words.js';
+import { activityDetail, momentOf, SEAT_WORDS, saveSign, sizeOf, versionLine } from './words.js';
 import './private.css';
 
 /** The versions a page shows before "Show all". */
 const FIRST_VERSIONS = 12;
-
-type Say = (said: Outcome | null) => void;
-
-/** One action of this page: it says its result or its refusal, and the lists are read again. */
-function useAction<A, R>(
-  say: Say,
-  work: (input: A) => Promise<R>,
-  done: (result: R, input: A) => string,
-): { run: (input: A) => void; busy: boolean } {
-  const desk = useDesk();
-  const queryClient = useQueryClient();
-  const action = useMutation({
-    mutationFn: work,
-    onMutate: () => {
-      say(null);
-    },
-    onSuccess: (result, input) => {
-      say({ tone: 'good', text: done(result, input) });
-      return queryClient.invalidateQueries({ queryKey: ['private'] });
-    },
-    onError: (error) => {
-      if (error instanceof SignedOutError) void desk.check();
-      say({ tone: 'bad', text: wordsOf(error) });
-    },
-  });
-  return { run: action.mutate, busy: action.isPending };
-}
 
 /** The open book is told who is on the team, and its pages ask again for whom they can name. */
 function useTeamAgain(): () => void {
@@ -224,6 +192,7 @@ function Versions(): ReactNode {
             <input
               {...control}
               {...opener}
+              className="pb-file"
               type="file"
               accept={BOOK_FILE}
               // Switched off for real, the browser would take the keyboard off it.
@@ -290,6 +259,27 @@ function useNextPlace(things: number): (button: HTMLButtonElement | null) => voi
 
 const ROLES = ['editor', 'reviewer', 'reader'] as const;
 
+/**
+ * What the owner sends to somebody they invite (decision 0043): the link and what to do with it.
+ * The code stands behind the # of the link, which a browser sends to no server.
+ */
+function invitationOf(given: { name: string; code: string; expires: number }): string {
+  const portal = new URL('./', window.location.href);
+  return [
+    `Hello ${given.name},`,
+    '',
+    'this link is your way into our private equity portal:',
+    '',
+    new URL(`../join#${given.code}`, portal).href,
+    '',
+    '1. Open it on your computer and choose Continue.',
+    '2. Scan the code it shows with an authenticator app on your phone. In Microsoft Authenticator, add an account and choose Other account.',
+    '3. Enter the six digits the app shows.',
+    '',
+    `Keep this message: you sign in with the link each time, together with the six digits. It works until ${momentOf(given.expires)} and is meant for you alone.`,
+  ].join('\n');
+}
+
 function People(): ReactNode {
   const desk = useDesk();
   const list = useStore(['members'], (server) => server.members());
@@ -310,7 +300,7 @@ function People(): ReactNode {
       setName('');
       teamAgain();
     },
-    (_result, input) => `${input.alias} can sign in with the code below.`,
+    (_result, input) => `${input.alias} is invited. Send them what is written below.`,
   );
   const extend = useAction(
     say,
@@ -327,7 +317,6 @@ function People(): ReactNode {
   );
   const members = list.data ?? [];
   const inviting = useNextPlace(members.length + (given === null ? 0 : 1));
-  const address = new URL('./', window.location.href).href;
   return (
     <Card>
       <SectionHeader
@@ -450,17 +439,16 @@ function People(): ReactNode {
       </form>
       <Said said={said} />
       {given === null ? null : (
-        <div data-testid="new-code">
+        <div data-testid="invitation">
           <p>
-            {`Give ${given.name} this address and this code. They pair an authenticator app of their own the first time. The code works until ${momentOf(given.expires)} and is shown only here, only now.`}
+            {`Send this to ${given.name} alone, in a message only they read: whoever opens the link first pairs their own authenticator with it. It is shown only here, only now.`}
           </p>
-          <code className="pb-team-code">{address}</code>
-          <code className="pb-team-code">{given.code}</code>
+          <p className="pb-team-invitation">{invitationOf(given)}</p>
           <span className="pb-command-buttons">
             <Button
               size="small"
               onClick={() => {
-                void navigator.clipboard.writeText(given.code).then(
+                void navigator.clipboard.writeText(invitationOf(given)).then(
                   () => {
                     say(null);
                     setCopied(true);
@@ -468,13 +456,13 @@ function People(): ReactNode {
                   () => {
                     say({
                       tone: 'bad',
-                      text: 'The browser did not copy it. Select the code and copy it yourself.',
+                      text: 'The browser did not copy it. Select the invitation and copy it yourself.',
                     });
                   },
                 );
               }}
             >
-              {copied ? 'Copied' : 'Copy the code'}
+              {copied ? 'Copied' : 'Copy the invitation'}
             </Button>
             <Button
               size="small"
@@ -483,7 +471,7 @@ function People(): ReactNode {
                 setGiven(null);
               }}
             >
-              I have passed it on
+              I have sent it
             </Button>
           </span>
         </div>
@@ -507,39 +495,38 @@ function People(): ReactNode {
   );
 }
 
-function YourName(): ReactNode {
-  const desk = useDesk();
-  const { seat } = useDeskView();
-  const [name, setName] = useState(seat.name === 'Owner' ? '' : seat.name);
+interface Naming {
+  title: string;
+  about: string;
+  label: string;
+  /** As many letters as the store takes. */
+  most: number;
+  now: string;
+  button: string;
+  save: (name: string) => Promise<void>;
+  done: (name: string) => string;
+}
+
+/** A name that the owner puts right. */
+function Named({ title, about, label, most, now, button, save, done }: Naming): ReactNode {
+  const [name, setName] = useState(now);
   const [said, say] = useState<Outcome | null>(null);
-  const teamAgain = useTeamAgain();
-  const rename = useAction(
-    say,
-    async (alias: string) => {
-      await desk.server.rename(alias);
-      teamAgain();
-    },
-    (_result, alias) =>
-      `Your name is ${alias} now, on what you did before as well. Until your next visit this page still shows the old one, and the versions saved so far keep it.`,
-  );
+  const change = useAction(say, save, (_result, given) => done(given));
   return (
     <Card>
-      <SectionHeader>Your name</SectionHeader>
-      <p className="pb-meta">
-        The audit trail and the approvals show this name. Use your own, so a reader knows who it
-        was.
-      </p>
+      <SectionHeader>{title}</SectionHeader>
+      <p className="pb-meta">{about}</p>
       <form
         className="pb-team-form"
         onSubmit={(event) => {
           event.preventDefault();
-          if (name.trim() !== '') rename.run(name.trim());
+          if (name.trim() !== '') change.run(name.trim());
         }}
       >
-        <Field label="Name">
+        <Field label={label}>
           <Input
             value={name}
-            maxLength={40}
+            maxLength={most}
             onChange={(_event, data) => {
               setName(data.value);
             }}
@@ -547,9 +534,9 @@ function YourName(): ReactNode {
         </Field>
         <Button
           type="submit"
-          disabledFocusable={rename.busy || name.trim() === '' || name.trim() === seat.name}
+          disabledFocusable={change.busy || name.trim() === '' || name.trim() === now}
         >
-          Save the name
+          {button}
         </Button>
       </form>
       <Said said={said} />
@@ -557,29 +544,46 @@ function YourName(): ReactNode {
   );
 }
 
-/** What the store takes for a logo (apps/site/src/private/book-shelf.ts looks at the bytes). */
-const PICTURES = 'image/png,image/jpeg,image/webp';
-/** The most pixels on a side: a logo is shown small, and every page has it open at its own size. */
-const MOST_PIXELS = 4000;
+function YourName(): ReactNode {
+  const desk = useDesk();
+  const { seat } = useDeskView();
+  const teamAgain = useTeamAgain();
+  return (
+    <Named
+      title="Your name"
+      about="The audit trail and the approvals show this name. Use your own, so a reader knows who it was."
+      label="Name"
+      most={40}
+      now={seat.name === 'Owner' ? '' : seat.name}
+      button="Save the name"
+      save={async (alias) => {
+        await desk.server.rename(alias);
+        teamAgain();
+      }}
+      done={(alias) =>
+        `Your name is ${alias} now, on what you did before as well. Until your next visit this page still shows the old one, and the versions saved so far keep it.`
+      }
+    />
+  );
+}
 
-/**
- * Opens a picture here before it takes the place of the logo there is. The store knows one by its
- * first bytes, and a file that was cut off on its way has those too: the logo would be gone, and
- * nobody would see another.
- */
-async function openedHere(picture: File): Promise<File> {
-  const seen = await createImageBitmap(picture).catch(() => null);
-  if (seen === null)
-    throw new RefusedError(
-      `${picture.name} does not open as a picture, so nothing was changed. Use a PNG, JPEG or WebP file. If it is one, save it again where it was made.`,
-    );
-  const { width, height } = seen;
-  seen.close();
-  if (Math.max(width, height) > MOST_PIXELS)
-    throw new RefusedError(
-      `${picture.name} is ${width.toLocaleString('en-US')} by ${height.toLocaleString('en-US')} pixels, which is more than a page can open quickly, so nothing was changed. Save it 1,000 pixels wide, and use that.`,
-    );
-  return picture;
+function FirmName(): ReactNode {
+  const desk = useDesk();
+  const { organization } = useDeskView();
+  return (
+    <Named
+      title="Your firm's name"
+      about="It stands at the top of every page, as long as there is no logo."
+      label="Name of the firm or team"
+      most={48}
+      now={organization}
+      button="Save the firm's name"
+      save={(name) => desk.nameFirm(name)}
+      done={(name) =>
+        `The name is ${name} now. Colleagues see it the next time they open the portal.`
+      }
+    />
+  );
 }
 
 /** The firm's own logo (decision 0041, D46): the owner gives it, and who is signed in sees it. */
@@ -620,7 +624,9 @@ function FirmLogo(): ReactNode {
       </SectionHeader>
       <p className="pb-meta">
         It stands at the top of every page, on a phone in the menu. Only people who are signed in
-        see it: the sign-in page does not have it. The private store keeps it.
+        see it: the sign-in page does not have it. The private store keeps it. The logos of your
+        sponsors and companies have a page of their own:{' '}
+        <Link to={LOGOS_LINK.to}>{LOGOS_LINK.label}</Link>.
       </p>
       {logo === null ? null : (
         <div className="pb-team-logo">
@@ -637,6 +643,7 @@ function FirmLogo(): ReactNode {
           <input
             {...control}
             ref={input}
+            className="pb-file"
             type="file"
             accept={PICTURES}
             // Switched off for real, the browser would take the keyboard off it.
@@ -725,6 +732,7 @@ export default function TeamPage(): ReactNode {
         <>
           <People />
           <YourName />
+          <FirmName />
           <FirmLogo />
         </>
       ) : null}

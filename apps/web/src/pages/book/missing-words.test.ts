@@ -50,6 +50,8 @@ describe('what is not worked out without it', () => {
     [['client_figures'], 'No look-through figures for the client'],
     [['fund_terms'], 'Fees and end dates not known'],
     [['sale_proceeds'], 'No answer to what we would receive in a sale'],
+    [['nav_by_quarter'], 'No NAV by quarter'],
+    [['unfunded', 'committed'], 'No unfunded amount or commitment'],
   ] as const)('says %j once and in a line', (codes, words) => {
     expect(heldBackWords(codes)).toBe(words);
   });
@@ -65,6 +67,19 @@ describe('what is not worked out without it', () => {
     expect(withoutWords('quarter', ['company_figures', 'plan'])).toBe(
       'No complete company figures or comparison with the base case',
     );
+  });
+
+  it('says of an exchange rate that what waits for it is known in its own currency', () => {
+    const [value, paid, latest] = missingFixture(['exchange_rate']).gaps[0]!.items;
+    expect(
+      [value, paid, latest].map((item) => withoutWords('exchange_rate', item!.holdsBack)),
+    ).toEqual([
+      'No value, multiple, IRR or NAV by quarter in another currency than its own',
+      'No total paid in, multiple or IRR in another currency than its own',
+      'No commitment or unfunded amount in another currency than its own',
+    ]);
+    // Where no figure is named there is nothing to say it of.
+    expect(withoutWords('exchange_rate', ['value_creation'])).toBe('Not in value creation');
   });
 
   it('has words for everything a gap can hold back', () => {
@@ -94,6 +109,17 @@ describe('whom it is about', () => {
     expect(whoWords(gapOf('commitment_date'))).toBe('1 commitment');
     expect(whoWords(gapOf('client_share'))).toBe('1 client share');
     expect(whoWords(gapOf('fund_terms'))).toBe('1 fund');
+    expect(whoWords(missingFixture(['exchange_rate']).gaps[0]!)).toBe('3 rates');
+  });
+
+  it('names an exchange rate by its currency and its day, and never by a vehicle', () => {
+    const [value, , latest] = missingFixture(['exchange_rate']).gaps[0]!.items;
+    expect(aboutWords(value!)).toBe(
+      'EUR on Jun 30, 2026. For the value of MI-001 and the NAV by quarter of MI-001. Fill in US dollars for one unit.',
+    );
+    expect(aboutWords(latest!)).toMatch(
+      /^EUR, the latest rate\. For what was committed .+ days old\. Fill in Date and US dollars for one unit\.$/,
+    );
   });
 
   it('names one by what it is and where it is held, and says what to fill in', () => {

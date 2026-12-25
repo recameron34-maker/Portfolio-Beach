@@ -180,7 +180,7 @@ export const READ_MATRIX: Record<string, Row> = {
   'deal.closing': row(1, 1, 1, 1, 1, 1, 1, 2, 2),
   'deal.closing_item': row(1, 1, 1, 1, 1, 1, 1, 2, 2),
   'deal.legal_term': row(1, 1, 1, 1, 1, 1, 1, 2, 2),
-  // What a deal carries with it (migration 0102), one of each on the open deal and on the walled
+  // What a deal carries with it (migration 0108), one of each on the open deal and on the walled
   // one: behind the deal's wall, and otherwise read like the deal. A background check is personal
   // too: the deal team, approvers, auditors and the system actor alone. The committee is one
   // setting of the team.
@@ -390,6 +390,19 @@ export const READ_MATRIX: Record<string, Row> = {
   // the open fund, the supersession among them.
   'mon.fund_holding_value': row(2, 2, 2, 2, 2, 2, 2, 3, 3),
   'mon.fund_holding_value_history': row(0, 0, 3, 3, 0, 0, 3, 0, 0),
+  // What a currency was worth in US dollars on a day (migration 0101, decision 0041 D26): of no
+  // position and no client, so everyone reads it, the superseded one and the two in force. Four
+  // images in the history, which reads like every history.
+  'core.exchange_rate': row(3, 3, 3, 3, 3, 3, 3, 3, 3),
+  'core.exchange_rate_history': row(0, 0, 4, 4, 0, 0, 4, 0, 0),
+  // What investor relations keeps (migration 0102, decision 0041 D40): a person and a record of each
+  // of two clients are read by whoever reads the client, and an answer of the firm names no client.
+  'rel.client_person': row(0, 2, 2, 2, 1, 0, 2, 2, 0),
+  'rel.client_person_history': row(0, 0, 2, 2, 0, 0, 2, 0, 0),
+  'rel.client_record': row(0, 2, 2, 2, 1, 0, 2, 2, 0),
+  'rel.client_record_history': row(0, 0, 2, 2, 0, 0, 2, 0, 0),
+  'rel.client_answer': row(1, 1, 1, 1, 1, 1, 1, 1, 1),
+  'rel.client_answer_history': row(0, 0, 1, 1, 0, 0, 1, 0, 0),
   // What a vehicle plans to commit in a year (migration 0059): everyone reads the pooled
   // commitment of the vehicle, so everyone reads its plan, the superseded one and the one in
   // force. A vehicle with none they read is in terms.test.ts. Three images in the history.
@@ -467,6 +480,11 @@ export interface WriteCase {
    */
   before?: string;
   allowed: ActorName[];
+  /**
+   * What a guard trigger says to an actor whose rules let it write the row, where the column itself
+   * is open to the application for the step of an approved correction alone (migration 0095).
+   */
+  guardSays?: Partial<Record<ActorName, RegExp>>;
 }
 
 /** The claim an edit of a Draft makes: its sender becomes the last person to change the figures. */
@@ -542,6 +560,22 @@ export const WRITE_MATRIX: WriteCase[] = [
     name: 'record a question of client Beta',
     sql: `insert into ops.task (regarding_entity, regarding_id, title, asked_by, asked_on) values ('core.client', '${ids.clientB}', 'What is left to call?', 'Their controller', '2024-10-07')`,
     allowed: ['deal_team', 'operations', 'approver', 'wall_member(deal_team)'],
+  },
+  // What is kept of a client (migration 0102) is written as every record of the book is.
+  {
+    name: 'record a person at client Beta',
+    sql: `insert into rel.client_person (client_id, full_name) values ('${ids.clientB}', 'Kim Example')`,
+    allowed: ['operations', 'service'],
+  },
+  {
+    name: 'record a key date of client Beta',
+    sql: `insert into rel.client_record (client_id, kind, subject, on_date) values ('${ids.clientB}', 'date', 'Meeting of their board', '2024-12-03')`,
+    allowed: ['operations', 'service'],
+  },
+  {
+    name: 'record an answer of the firm',
+    sql: `insert into rel.client_answer (question, answer) values ('How long is a fund?', 'Ten years.')`,
+    allowed: ['operations', 'service'],
   },
   {
     name: 'take a task about the walled value',
@@ -1735,6 +1769,21 @@ export const WRITE_MATRIX: WriteCase[] = [
     allowed: [],
   },
   {
+    name: 'record what a currency was worth on a day',
+    sql: `insert into core.exchange_rate (rate_date, currency, dollars) values ('2024-09-30', 'EUR', 1.11)`,
+    allowed: ['operations', 'service'],
+  },
+  {
+    name: 'supersede what a currency was worth on a day',
+    sql: `update core.exchange_rate set status = 'record_status.superseded' where id = '${ids.exchangeRateOpen}'`,
+    allowed: ['operations', 'service'],
+  },
+  {
+    name: 'delete what a currency was worth on a day',
+    sql: `delete from core.exchange_rate where id = '${ids.exchangeRateOpen}'`,
+    allowed: [],
+  },
+  {
     name: 'plan what a vehicle commits in a year',
     sql: `insert into mon.pacing_plan (vehicle_id, year, target_commitments) values ('${ids.vehicle}', 2026, 50000000)`,
     allowed: ['operations', 'service'],
@@ -1837,6 +1886,9 @@ export const WRITE_MATRIX: WriteCase[] = [
     name: 'move a class to another company',
     sql: `update mon.security_class set portfolio_company_id = '${ids.company2}' where id = '${ids.classPreferred}'`,
     allowed: [],
+    guardSays: {
+      service: /correcting a security class changes its name or its type and nothing else/,
+    },
   },
   {
     name: 'delete a class',
@@ -2039,7 +2091,7 @@ export const WRITE_MATRIX: WriteCase[] = [
     sql: `delete from mon.class_list_statement where id = '${ids.classListOpen}'`,
     allowed: [],
   },
-  // What a deal carries with it (migration 0102). Whoever says something says it in their own name,
+  // What a deal carries with it (migration 0108). Whoever says something says it in their own name,
   // and what was said is never changed.
   {
     name: 'record what became of the open deal',

@@ -654,7 +654,8 @@ export const ROUTES: readonly RouteDefinition[] = [
   {
     method: 'POST',
     path: `${API_PREFIX}/documents/{id}/commands`,
-    summary: 'Classify a document by hand: its type and links (docs/18 section 6); audited',
+    summary:
+      'Classify a document by hand: its type and links (docs/18 section 6); or say how it stands with another paper about the same (decision 0041, D39); audited',
     tags: ['documents'],
     roles: ['deal_team', 'operations'],
     auth: true,

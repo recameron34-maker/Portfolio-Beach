@@ -8,12 +8,14 @@ import type { GridTable } from './table.js';
  * Words that say which figures of one investment a column or a row gives, and name no investment
  * (decision 0041, D51): "Actual", "Budget", "Variance" and "Prior year" over the results of a
  * company, "Downside", "Base" and "Upside" over the returns of a deal, "QTD" and "Since inception"
- * over the fees of a fund, "Common" and "Series A Preferred" over the terms of its shares. A name
- * is looked for in the same places, and a word no list knows is taken for one there.
+ * over the fees of a fund, "Common" and "Series A Preferred" over the terms of its shares, "Our
+ * books" and "Administrator" over one figure from two sides. A name is looked for in the same
+ * places, and a word no list knows is taken for one there.
  */
 
 /** Which figures some words say they are. */
-export type Which = 'actual' | 'case' | 'difference' | 'earlier' | 'now' | 'period' | 'class';
+export type Which =
+  'actual' | 'case' | 'difference' | 'earlier' | 'now' | 'period' | 'class' | 'source';
 
 const setOf = (words: string): ReadonlySet<string> => new Set(words.split(' '));
 /** One of these, and of the others none that is not listed: "Var. vs budget (%)". */
@@ -59,11 +61,22 @@ const CLASS: Words = {
       '1 2 3 4 5 i ii iii iv v new equity',
   ),
 };
+/** Where a figure is from, beside the same one from elsewhere. */
+const SOURCE: Words = {
+  some: setOf(
+    'book books ledger gl administrator admin custodian statement statements pcap tracker workbook',
+  ),
+  others: setOf(
+    'our own internal external per from the of to s gp manager sponsor fund general accounting ' +
+      'system capital account nav value values figure figures balance latest signed',
+  ),
+};
 const BY_WORDS: readonly (readonly [Which, Words])[] = [
   ['difference', DIFFERENCE],
   ['earlier', EARLIER],
   ['case', CASE],
   ['class', CLASS],
+  ['source', SOURCE],
 ];
 /** "Last", "Growth" and "A" say nothing by themselves: these need a word beside them. */
 const NOT_ALONE = setOf('last this series class growth against a b c d');

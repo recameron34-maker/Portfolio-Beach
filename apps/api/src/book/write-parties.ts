@@ -4,10 +4,12 @@ import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
 import { DEAL_ENTRY_STAGES, answeredStage, dealStageCode } from '@pb/workflows';
 import type { DealEntryStage } from '@pb/workflows';
+import { forTheTrail } from '../audit/records.js';
 import { inChunks } from '../common/batch.js';
 import { canonicalName } from '../pipeline/convert.js';
 import { openOpportunities } from '../pipeline/open.js';
 import { sourcesOf } from '../pipeline/offer.js';
+import { CLIENT_COLUMNS, filling } from './client-columns.js';
 import { TO_DEAL_COLUMNS } from './deal-columns.js';
 import type { AliasWrite, Deal, Facts, Party, PartyKind, Text } from './model.js';
 import { asNew, notWritten } from './work.js';
@@ -18,7 +20,7 @@ import { goesAlong, termSource } from './write-deals.js';
 
 /** How the facts of a record fill the columns of its table. */
 export type To<T extends PgTable> = Readonly<
-  Record<string, (value: Text, points: Party | null) => Partial<T['$inferInsert']>>
+  Record<string, (value: Text, points: Pick<Party, 'id'> | null) => Partial<T['$inferInsert']>>
 >;
 const year = (value: Text): number | null => (value === null ? null : Number(value));
 /** Only for a column that is never empty; the plan refuses a gap in it. */
@@ -72,7 +74,10 @@ const COMPANY: To<typeof schema.portfolioCompany> = {
   headOfficeCity: (v) => ({ hqCity: v, hqLatitude: null, hqLongitude: null }),
   headOfficeCountry: (v) => ({ hqCountry: v, hqLatitude: null, hqLongitude: null }),
 };
-const CLIENT: To<typeof schema.client> = { client: (v) => ({ name: sure(v) }) };
+const CLIENT: To<typeof schema.client> = {
+  client: (v) => ({ name: sure(v) }),
+  ...filling<typeof schema.client>(CLIENT_COLUMNS),
+};
 const CONTACT: To<typeof schema.contact> = {
   fullName: (v) => ({ fullName: sure(v) }),
   email: (v) => ({ email: sure(v) }),
@@ -94,6 +99,7 @@ const DEAL: To<typeof schema.opportunity> = {
   geography: (v) => ({ geography: v }),
   receivedDate: (v) => ({ receivedDate: sure(v) }),
   targetCommitment: (v) => ({ targetCommitment: v }),
+  currency: (v) => ({ currency: sure(v) }),
   source: (v) => ({ source: v }),
   ...TO_DEAL_COLUMNS,
   previousFund: (_v, points) => ({ previousFundId: points?.id ?? null }),
@@ -101,6 +107,7 @@ const DEAL: To<typeof schema.opportunity> = {
 };
 const CLIENT_COMMITMENT: To<typeof schema.lpCommitment> = {
   committed: (v) => ({ amount: sure(v) }),
+  currency: (v) => ({ currency: sure(v) }),
   commitmentDate: (v) => ({ commitmentDate: sure(v) }),
   closingNumber: (v) => ({ closingNumber: Number(v ?? '1') }),
   ownership: (v) => ({ ownershipPct: v }),
@@ -132,6 +139,18 @@ const TABLES = {
   fund: { table: schema.sponsorFund, entity: 'core.sponsor_fund', to: FUND },
   company: { table: schema.portfolioCompany, entity: 'core.portfolio_company', to: COMPANY },
 } as const;
+/** How the facts of each of these records fill the columns of its table, by the table. */
+export const PARTY_FACTS = {
+  'core.vehicle': VEHICLE,
+  'core.client': CLIENT,
+  'core.sponsor': SPONSOR,
+  'core.sponsor_fund': FUND,
+  'core.portfolio_company': COMPANY,
+  'core.lp_commitment': CLIENT_COMMITMENT,
+  'rel.contact': CONTACT,
+  'deal.opportunity': DEAL,
+  'core.restricted_name': RESTRICTED_NAME,
+};
 /** What has to be written before what points at it. */
 const ORDER: readonly PartyKind[] = ['vehicle', 'client', 'sponsor', 'fund', 'company'];
 
@@ -153,7 +172,7 @@ export async function writeParties(work: Work): Promise<void> {
     }
     for (const { entity, row } of opened)
       work.event(`${kind}.create`, name, entity.id, row, {
-        ...asNew(entity.facts),
+        ...forTheTrail(name, asNew(entity.facts)),
         ...(entity.sponsor === null ? {} : { sponsorId: entity.sponsor.id }),
       });
     for (const { entity, facts } of work.changesOf(kind)) {
@@ -319,7 +338,7 @@ export async function writeRelations(work: Work): Promise<void> {
         geography: entity.facts.geography ?? null,
         receivedDate: sure(entity.facts.receivedDate ?? null),
         targetCommitment: entity.facts.targetCommitment ?? null,
-        currency,
+        currency: entity.facts.currency ?? currency,
         source: entity.facts.source ?? null,
         termSources: sourcesOf(entity.facts, termSource(work, row, entity.facts.termsFrom)),
         previousFundId: entity.previousFund?.id ?? null,

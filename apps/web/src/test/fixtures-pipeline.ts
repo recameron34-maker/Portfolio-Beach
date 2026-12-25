@@ -664,6 +664,7 @@ export function clientListFixture(): ClientList {
   const client = (id: string, name: string): ClientList['items'][number] => ({
     id,
     name,
+    status: null,
     reportingBases: ['reporting_basis.gross'],
     reportingCadence: 'reporting_cadence.quarterly',
     vehicles: [

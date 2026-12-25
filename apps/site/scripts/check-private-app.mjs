@@ -28,6 +28,8 @@ const engine = process.argv.find((word) => word.startsWith('--in='))?.slice(5) ?
 assert.ok(ENGINES.includes(engine), `no engine is called "${engine}": ${ENGINES.join(', ')}`);
 const dist = process.argv.slice(2).find((word) => !word.startsWith('--'));
 
+/** What the owner made up in the Lab, and all they need to start with here. */
+const PASSWORD = 'Harbor9';
 const SCREEN = { width: 1440, height: 900 };
 const PHONE = { width: 390, height: 844 };
 const started = Date.now();
@@ -297,19 +299,68 @@ async function look(person, where) {
     const parts = [main, ...globalThis.document.querySelectorAll('[role="dialog"]')];
     const says = (words) => words.exec(parts.map((part) => part.innerText).join('\n'))?.[0];
     const all = (which) => parts.flatMap((part) => [...part.querySelectorAll(which)]);
+    const texts = parts.flatMap((part) => {
+      const walker = globalThis.document.createTreeWalker(part, globalThis.NodeFilter.SHOW_TEXT);
+      const found = [];
+      while (walker.nextNode()) found.push(walker.currentNode);
+      return found;
+    });
+    const linesOf = (text, { index, 0: { length } }) => {
+      const range = globalThis.document.createRange();
+      range.setStart(text, index);
+      range.setEnd(text, index + length);
+      return new Set([...range.getClientRects()].map(({ top }) => Math.round(top))).size;
+    };
     return {
       headed: [...main.querySelectorAll('h1')].some((heading) => heading.innerText.trim() !== ''),
       // Against the page itself, which leaves room for a scroll bar where the screen does not.
       sideways: root.scrollWidth - Math.round(root.getBoundingClientRect().width),
-      // What a form holds, against the form.
-      over: Math.max(
-        0,
-        ...parts
-          .slice(1)
-          .flatMap((form) => [form, ...form.querySelectorAll('*')])
-          .filter((it) => ['auto', 'scroll'].includes(globalThis.getComputedStyle(it).overflowX))
-          .map((it) => it.scrollWidth - it.clientWidth),
-      ),
+      // What a form holds, against the form: by how much it is wider, and which part of it is.
+      over: parts
+        .slice(1)
+        .flatMap((form) => [form, ...form.querySelectorAll('*')])
+        .filter((it) => ['auto', 'scroll'].includes(globalThis.getComputedStyle(it).overflowX))
+        .filter((it) => it.scrollWidth > it.clientWidth)
+        .map((it) => {
+          const edge = (one) => one.getBoundingClientRect().right;
+          const widest = [...it.querySelectorAll('*')].reduce((a, b) =>
+            edge(b) > edge(a) ? b : a,
+          );
+          const which = widest.closest('[class*="pb-"]') ?? widest;
+          return `${String(it.scrollWidth - it.clientWidth)} px wider than its frame, by <${widest.localName}> in ${which.className}`;
+        })[0],
+      // A button too low for its words, which then stand cut off.
+      cut: parts
+        .slice(1)
+        .flatMap((form) => [...form.querySelectorAll('button')])
+        .filter((it) => it.checkVisibility() && it.scrollHeight > it.clientHeight + 3)
+        .map((it) => it.innerText.replace(/\s+/g, ' ').trim())[0],
+      // A key figure wider than its cell, which the strip cuts off.
+      clipped: all('.pb-tiles > *')
+        .filter((it) => it.checkVisibility() && it.scrollWidth > it.clientWidth + 1)
+        .map((it) => it.innerText.replace(/\s+/g, ' ').trim())[0],
+      // Words that run out of their column, over the next.
+      spilled: all('td, th')
+        .filter((it) => it.checkVisibility() && it.scrollWidth > it.clientWidth + 1)
+        .map((it) => it.innerText.replace(/\s+/g, ' ').trim())[0],
+      // A figure that goes on in the next line reads as two.
+      broken: texts.flatMap((text) =>
+        [...text.data.matchAll(/[-$(]*\d{1,3}(?:,\d{3})+(?:\.\d+)?\)?|\d+\.\d+[%x]/g)]
+          .filter((figure) => linesOf(text, figure) > 1)
+          .map(([figure]) => figure),
+      )[0],
+      // Two of the words and controls of the top bar, one over the other.
+      crowded: [
+        ...globalThis.document.querySelectorAll('.pb-topbar :is(a, button, .pb-topbar-user)'),
+      ]
+        .filter((it) => it.checkVisibility() && it.getBoundingClientRect().width > 0)
+        .map((it) => ({
+          name: it.innerText.trim() || it.ariaLabel,
+          at: it.getBoundingClientRect(),
+        }))
+        .flatMap((it, i, bar) =>
+          i > 0 && it.at.left < bar[i - 1].at.right - 1 ? [`${bar[i - 1].name} / ${it.name}`] : [],
+        )[0],
       odd: says(/\bundefined\b|\bNaN\b|\bnull\b|\[object Object\]/),
       unnamed: all('input, select, textarea').filter(
         (it) =>
@@ -328,7 +379,12 @@ async function look(person, where) {
   if (fitted > MOST_FITS) wrong.push(`its parts changed size ${String(fitted)} times over`);
   if (!seen.headed) wrong.push('it has no heading');
   if (seen.sideways > 0) wrong.push(`${String(seen.sideways)} px wider than the screen`);
-  if (seen.over > 0) wrong.push(`its form is ${String(seen.over)} px wider than its frame`);
+  if (seen.over !== undefined) wrong.push(`its form is ${seen.over}`);
+  if (seen.cut !== undefined) wrong.push(`a button cuts off its words: "${seen.cut}"`);
+  if (seen.clipped !== undefined) wrong.push(`a figure is cut off in its cell: "${seen.clipped}"`);
+  if (seen.spilled !== undefined) wrong.push(`"${seen.spilled}" runs over the next column`);
+  if (seen.broken !== undefined) wrong.push(`the figure ${seen.broken} is broken over two lines`);
+  if (seen.crowded !== undefined) wrong.push(`the top bar has no room: ${seen.crowded}`);
   if (seen.unnamed > 0) wrong.push(`fields without a name: ${String(seen.unnamed)}`);
   if (seen.odd !== undefined) wrong.push(`it says "${seen.odd}"`);
   if (seen.missing !== undefined) wrong.push(`it says "${seen.missing}"`);
@@ -375,21 +431,39 @@ async function everyPage(person, addresses, at) {
 
 // ---- What a person does --------------------------------------------------------------------------
 
-/** Signs in over the pages: the code, then a code from the authenticator that they pair. */
-async function signIn(person, office, code, organization) {
+/**
+ * Signs in over the pages: the owner with their own password, a colleague with the link they were
+ * sent. Then each pairs an authenticator, whose key stands under the code to scan.
+ */
+async function signIn(person, office, { password, link, organization }) {
   const { page, complaints } = person;
-  await page.goto(`${AREA}/app/`);
-  await page.getByLabel('PE access code').fill(code);
-  await page.getByRole('button', { name: 'Login' }).click();
-  const key = await page.locator('#setup-key').innerText();
-  if (organization !== undefined) await page.getByLabel('Organization name').fill(organization);
+  if (link !== undefined) {
+    await page.goto(link.slice(0, -9));
+    await page.getByText('This link is not whole.').waitFor();
+  }
+  // The whole link in the same tab changes only what stands behind the #.
+  await page.goto(link ?? `${AREA}/app/`);
+  if (password !== undefined) await page.getByLabel('Password or access code').fill(password);
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.getByRole('heading', { level: 1, name: 'Set up your authenticator' }).waitFor();
+  assert.ok(await page.getByRole('img', { name: /^Code to scan/ }).isVisible());
+  assert.ok(!page.url().includes('#'), 'the code of the link stands in the address bar');
+  const key = await page.locator('#setup-key').textContent();
+  if (organization !== undefined)
+    await page.getByLabel('Name of your firm or team').fill(organization);
   await page
     .getByLabel('Six-digit code')
     .fill(await office.timeCode(key, Math.floor(Date.now() / 30_000)));
   // The sign-in page itself comes with a refusal, which is right.
   complaints.splice(0);
-  await page.getByRole('button', { name: 'Verify' }).click();
+  // Pressed twice, as people do, while the first answer is on its way.
+  await page.route('**/secret/team/verify', async (route) => {
+    await new Promise((done) => setTimeout(done, 400));
+    await route.continue();
+  });
+  await page.getByRole('button', { name: 'Finish' }).dblclick();
   await look(person, 'The portal as it opens');
+  await page.unroute('**/secret/team/verify');
 }
 
 /** Gives a file to Add files and opens what was read of it. */
@@ -419,6 +493,30 @@ async function add(person) {
   await page.waitForURL(/#\/data\/files\/[0-9a-f-]{36}$/);
   await main.getByText(/rows? added to the book\./).waitFor();
   await settled(person);
+}
+
+/**
+ * Takes back the file on the page, as somebody who works alone does: the owner asks with a reason,
+ * and decides on it in the second look. Gives what the page says of it then.
+ */
+async function takeFileBack(owner) {
+  const { page, main } = owner;
+  await main.getByRole('button', { name: 'Take this file back', exact: true }).click();
+  await main.getByRole('list', { name: 'Leaves the book' }).waitFor();
+  await look(owner, 'What taking the workbook back would do');
+  await main.getByRole('button', { name: 'Ask to take it back' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('textbox').fill(REASON);
+  await dialog.getByRole('button', { name: 'Ask to take it back' }).click();
+  await main.getByTestId('take-back-asked').waitFor();
+  await main
+    .getByTestId('take-back-own')
+    .getByRole('button', { name: 'Take a second look' })
+    .click();
+  await main.getByRole('button', { name: 'Approve: take the file back' }).click();
+  await main.getByText('Nothing of it is in the book any more.').waitFor();
+  await look(owner, 'The workbook, taken back');
+  await takeSeat(owner, false);
 }
 
 /** Home, against the figures worked out by hand. */
@@ -709,6 +807,47 @@ const outOfReach = (page) =>
   });
 
 /**
+ * Opens every list of the form or page before the person and looks at it. A list opens under its
+ * field or over it: never beside it, at the far end of the page, and never out of the window. And
+ * the page stays where it is.
+ */
+async function openLists(person, where) {
+  const { page } = person;
+  // The page behind a panel is out of reach, and its lists with it. A plain list is the browser's.
+  const lists = page.getByRole('combobox').and(page.locator('[role="combobox"]'));
+  for (const list of await lists.all()) {
+    if (!(await list.isVisible()) || !(await list.isEnabled())) continue;
+    await list.scrollIntoViewIfNeeded();
+    const before = await page.evaluate(() => globalThis.scrollY);
+    await list.click();
+    // One that takes several answers opens as a menu of things to tick.
+    const choices = page.getByRole('listbox').or(page.getByRole('menu')).first();
+    // What is typed freely only suggests: with nothing on record like it, no list opens.
+    const isTyped = await list.evaluate((it) => it.matches('input'));
+    const nothing = page.locator('[role="listbox"]:not(:has([role="option"]))');
+    await (isTyped ? choices.or(nothing).first() : choices).waitFor({ state: 'attached' });
+    if (isTyped && !(await choices.isVisible()) && (await nothing.count()) > 0) continue;
+    await choices.waitFor();
+    await look(person, `a list of ${where}`);
+    const fault = await list.evaluate((it, scrolled) => {
+      const field = (it.closest('.fui-Dropdown, .fui-Combobox') ?? it).getBoundingClientRect();
+      const box = globalThis.document
+        .querySelector('[role="listbox"], [role="menu"]')
+        .getBoundingClientRect();
+      if (Math.abs(globalThis.scrollY - scrolled) > 1) return 'the page jumps when a list opens';
+      if (box.left >= field.right - 1 || box.right <= field.left + 1)
+        return 'a list opens beside its field';
+      return box.top < -1 || box.bottom > globalThis.innerHeight + 1
+        ? 'a list opens out of the window'
+        : null;
+    }, before);
+    if (fault !== null) wrongHere(where, fault);
+    await page.keyboard.press('Escape');
+    await choices.waitFor({ state: 'hidden' });
+  }
+}
+
+/**
  * Opens every form that the page has a button for, looks at it with each of its lists open, and
  * leaves it by its Cancel. The buttons of a record stand on each of its tabs: `opened` holds what
  * was opened before, and is not opened again.
@@ -742,28 +881,15 @@ async function everyForm(person, address, opened) {
     const what = await answer;
     if (what !== 'a form') {
       if (what === 'nothing') wrongHere(where, 'it opens no form');
-      if (what === 'a page') await look(person, where);
+      if (what === 'a page') {
+        await look(person, where);
+        await openLists(person, where);
+      }
       await go(person, address);
       continue;
     }
     await look(person, where);
-    // The page behind a panel is out of reach, and its lists with it. A plain list is the browser's.
-    const lists = page.getByRole('combobox').and(page.locator('[role="combobox"]'));
-    for (const list of await lists.all()) {
-      if (!(await list.isVisible()) || !(await list.isEnabled())) continue;
-      await list.click();
-      // One that takes several answers opens as a menu of things to tick.
-      const choices = page.getByRole('listbox').or(page.getByRole('menu')).first();
-      // What is typed freely only suggests: with nothing on record like it, no list opens.
-      const isTyped = await list.evaluate((it) => it.matches('input'));
-      const nothing = page.locator('[role="listbox"]:not(:has([role="option"]))');
-      await (isTyped ? choices.or(nothing).first() : choices).waitFor({ state: 'attached' });
-      if (isTyped && !(await choices.isVisible()) && (await nothing.count()) > 0) continue;
-      await choices.waitFor();
-      await look(person, `a list of ${where}`);
-      await page.keyboard.press('Escape');
-      await choices.waitFor({ state: 'hidden' });
-    }
+    await openLists(person, where);
     try {
       await leave.click({ timeout: 10_000 });
     } catch (error) {
@@ -812,11 +938,46 @@ async function giveToColleague(owner) {
   await look(owner, 'The week with what the team added');
 }
 
+const LOGO = '.pb-record-logo img';
+/** The picture came: a policy could refuse it. */
+const stands = (picture) => picture.evaluate((img) => img.decode());
+
+/**
+ * A file of logos (decision 0044): its list, then one picture for each name, as they are. Beside a
+ * company stands which of the managers shows it.
+ */
+function logosOf(picture, managers, companies) {
+  const part = (name, bytes) => {
+    const head = Buffer.alloc(30);
+    head.writeUInt32LE(0x04034b50, 0);
+    head.writeUInt32LE(bytes.length, 18);
+    head.writeUInt32LE(bytes.length, 22);
+    head.writeUInt16LE(name.length, 26);
+    return Buffer.concat([head, Buffer.from(name), bytes]);
+  };
+  const parts = [...managers, ...companies].map((_name, at) => part(`p/${at}.png`, picture));
+  let end = 0;
+  const pictures = parts.map(({ length }) => [(end += length) - picture.length, picture.length, 0]);
+  const list = {
+    format: 'portfolio-beach-logos-1',
+    made: '2026-12-24',
+    pictures,
+    managers: managers.map((name, at) => [name, at, []]),
+    companies: companies.map(([name, manager], at) => [name, managers.length + at, [manager]]),
+  };
+  return Buffer.concat([part('logos.json', Buffer.from(JSON.stringify(list))), ...parts]);
+}
+
+/** Light letters in the middle of an empty drawing that says its shape and not its size. */
+const LIGHT_LETTERS = Buffer.from(
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400"><text x="60" y="210" font-size="40" fill="#fff" textLength="280">CEDAR HOLDINGS</text></svg>',
+);
+
 /** The firm's logo stands in this part of the page, and its picture came: a policy could refuse it. */
 async function logoIn(place) {
   const logo = place.getByRole('img', { name: 'Example Capital' });
   await logo.waitFor();
-  await logo.evaluate((picture) => picture.decode());
+  await stands(logo);
 }
 
 /**
@@ -841,13 +1002,33 @@ async function onPhone(phone) {
   const addresses = await menuOf(page);
   await menu.getByRole('link', { name: 'Portfolio', exact: true }).click();
   await main.getByRole('heading', { level: 1, name: 'Portfolio' }).waitFor();
+  // The longest form that is a page of its own: the lists at its end stand far down the page.
+  await go(phone, '/pipeline');
+  await main.getByRole('button', { name: 'New opportunity' }).first().click();
+  await main.getByRole('heading', { level: 1, name: 'New opportunity' }).waitFor();
+  await openLists(phone, '"New opportunity" on a phone');
   return everyPage(phone, addresses, (address) => look(phone, `${address} on a phone`));
 }
 
-/** A colleague who may only read: the same figures, and nothing to change on any page. */
-async function asReader(reader, office, code) {
+/** Sits at a small screen and chooses the largest text, as whoever needs it does. */
+async function withTheLargestText({ page }) {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.getByRole('button', { name: 'Text size' }).click();
+  await page.getByRole('menuitemradio', { name: 'Largest' }).click();
+  await page.keyboard.press('Escape');
+  const rem = await page.evaluate(() =>
+    Number.parseFloat(
+      globalThis.getComputedStyle(globalThis.document.documentElement).fontSize,
+    ).toFixed(1),
+  );
+  assert.equal(rem, '20.8', 'the largest text size does not hold');
+}
+
+/** A colleague who may only read, with the largest text: the same figures, and nothing to change on any page. */
+async function asReader(reader, office, link) {
   const { page, main, context } = reader;
-  await signIn(reader, office, code);
+  await signIn(reader, office, { link });
+  await withTheLargestText(reader);
   await holdHome(reader, 'a colleague who may only read');
   await logoIn(page.getByRole('banner'));
   // What was given to them before they came is theirs: in their own work and in their own week.
@@ -884,7 +1065,10 @@ async function fullPortal() {
   const office = await open();
   const owner = await sit(office, SCREEN);
   const { page, main } = owner;
-  await signIn(owner, office, office.ownerCode, 'Example Capital');
+  await signIn(owner, office, {
+    password: await office.passwordOfTheLab(PASSWORD),
+    organization: 'Example Capital',
+  });
   await main.getByText('The portfolio is empty').waitFor();
   await look(owner, 'Home with nothing on record');
   const forPhone = await page.locator('link[rel="manifest"]').evaluate(async ({ href }) => {
@@ -906,6 +1090,16 @@ async function fullPortal() {
   await main.getByText(`${rows} rows added to the book.`).waitFor();
   await look(owner, 'The workbook, taken in');
   say(`the workbook is in the book: ${rows} rows`);
+
+  // Everything after this stands on the same workbook, taken back and added once more.
+  await takeFileBack(owner);
+  await go(owner, '/');
+  await main.getByText('The portfolio is empty').waitFor();
+  await look(owner, 'Home once the workbook was taken back');
+  await give(owner, 'Entry workbook.xlsx', 'application/octet-stream', workbook);
+  await add(owner);
+  await main.getByText(`${rows} rows added to the book.`).waitFor();
+  say('it was taken back, which left the book empty, and added again');
 
   // The paper writes the fund's name another way than the workbook does, and by more than the legal
   // form at its end, which the reader settles by itself.
@@ -967,7 +1161,9 @@ async function fullPortal() {
   await main.getByRole('textbox', { name: 'Name' }).first().fill(COLLEAGUE);
   await main.getByRole('combobox', { name: 'Role' }).selectOption('reader');
   await main.getByRole('button', { name: 'Invite' }).click();
-  const code = await page.getByTestId('new-code').locator('code').nth(1).innerText();
+  const invitation = await page.getByTestId('invitation').innerText();
+  const link = /^https:\S+\/join#[\w-]{43}$/m.exec(invitation)?.[0];
+  assert.ok(link !== undefined, 'the invitation carries no link');
   await giveToColleague(owner);
   await go(owner, '/team');
   say('a colleague was invited, and has a task and a day on the schedule before they come');
@@ -981,14 +1177,78 @@ async function fullPortal() {
   await logoIn(page.getByRole('banner'));
   say('the logo that the owner gave stands at the top');
 
+  // The logos of sponsors and companies, from a made-up file: three names are sure, one is asked about.
+  await go(owner, '/data/logos');
+  const logos = logosOf(
+    picture,
+    ['Example Pine Partners', 'Example Oak Capital'],
+    [
+      ['Example Cedar Holdings', 0],
+      ['Example Maple', 1],
+    ],
+  );
+  await main
+    .getByLabel('File of logos')
+    .setInputFiles({ name: 'logos.zip', mimeType: 'application/zip', buffer: logos });
+  await main.getByText('It has the logos of 2 managers and 2 companies.').waitFor();
+  await main.getByText('3 of 5 sponsors and companies have a logo.').waitFor();
+  await main.getByRole('button', { name: /^Yes, use it/ }).click();
+  await main.getByText('4 of 5 sponsors and companies have a logo.').waitFor();
+  await look(owner, 'The logos');
+  // Pictures of their own, named as the records are: a drawing (SVG) is taken like any other.
+  const last = await main
+    .getByRole('table', { name: 'Without a logo' })
+    .getByRole('button', { name: /^Add a logo: / })
+    .getAttribute('aria-label');
+  const nameless = last?.replace('Add a logo: ', '');
+  await main.getByLabel('Many at once').setInputFiles([
+    { name: `${nameless}.svg`, mimeType: 'image/svg+xml', buffer: LIGHT_LETTERS },
+    { name: 'holiday.png', mimeType: 'image/png', buffer: picture },
+  ]);
+  await main.getByText(`1 logo added: ${nameless}.`).waitFor();
+  await main.getByText(/^Not used: holiday\.png\./).waitFor();
+  await main.getByText('5 of 5 sponsors and companies have a logo.').waitFor();
+  say('a picture of their own is taken by the name of its file');
+  await go(owner, '/portfolio');
+  await stands(
+    main
+      .getByRole('row', { name: /Example Cedar Holdings/ })
+      .locator(LOGO)
+      .first(),
+  );
+  await main.getByText('Example Cedar Holdings').first().click();
+  await main.getByRole('heading', { level: 1, name: 'Example Cedar Holdings' }).waitFor();
+  await main.getByRole('button', { name: 'Change the logo' }).click();
+  await page
+    .getByLabel('A picture of your own')
+    .setInputFiles({ name: 'cedar.svg', mimeType: 'image/svg+xml', buffer: LIGHT_LETTERS });
+  // Light letters on nothing: the drawing was cut to them, and stands on a dark ground.
+  const own = main.getByTestId('detail-banner').locator('.is-for-dark img');
+  await stands(own);
+  const [width, height] = await own.evaluate((img) => [img.naturalWidth, img.naturalHeight]);
+  assert.ok(width <= 480 && height <= 192, `the logo is ${width} by ${height}`);
+  assert.ok(width > 3 * height, `the drawing was not cut to what is seen: ${width} by ${height}`);
+  await look(owner, 'An investment with a logo of their own');
+  say('a logo is changed on the page of an investment');
+  await go(owner, '/sponsors');
+  await stands(
+    main
+      .getByRole('row', { name: /Example Pine Partners/ })
+      .locator(LOGO)
+      .first(),
+  );
+  say('a file of logos puts them beside the names of sponsors and companies');
+
   // Three look at every page at the same time, each in a browser of their own: what the phone
   // and the colleague see comes from the store alone.
   const [{ name: cookie, value }] = await owner.context.cookies();
   const session = `${cookie}=${value}`;
   const looked = await Promise.all([
-    everyPage(owner, await menuOf(page), (address) => look(owner, `${address} on a screen`)),
+    everyPage(owner, [...(await menuOf(page)), '/data/logos'], (address) =>
+      look(owner, `${address} on a screen`),
+    ),
     onPhone(await sit(office, PHONE, session)),
-    asReader(await sit(office, SCREEN), office, code),
+    asReader(await sit(office, SCREEN), office, link),
   ]);
   say(`pages looked at: ${looked.join(', ')} (on a screen, on a phone, by a reader)`);
 
@@ -1016,10 +1276,17 @@ async function fullPortal() {
   say(`forms opened and left again: ${String(opened.size)}, and the book is as it was`);
 
   await page.getByRole('button', { name: 'Sign out' }).click();
-  await page.getByLabel('PE access code').waitFor();
+  await page.getByLabel('Password or access code').waitFor();
   const late = await office.ask('GET', 'book', { cookie: session });
   assert.equal(late.status, 401, 'the book still opens after signing out');
-  say('signed out');
+  // The password was enough once. From then on it leads to the six digits and no further.
+  await page.getByLabel('Password or access code').fill(PASSWORD);
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.getByRole('heading', { level: 1, name: 'Verify your sign-in' }).waitFor();
+  assert.equal(await page.locator('#setup-key').count(), 0, 'the key is shown a second time');
+  await page.goto(`${AREA}/app/`);
+  await page.getByLabel('Password or access code').waitFor();
+  say('signed out, and the password alone does not lead back in');
 }
 
 /** Without a connection the earlier portal says so, keeps what was typed and goes on once it is back. */

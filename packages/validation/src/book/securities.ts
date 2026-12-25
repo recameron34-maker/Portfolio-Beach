@@ -3,6 +3,7 @@ import { foldAccents } from '../linking.js';
 import { contentsOf, mostAre } from './contents.js';
 import { keysOf } from './figures.js';
 import type { ColumnUse, Recognition } from './recognize.js';
+import { isTotalName } from './rows.js';
 import { say, upper } from './say.js';
 import { columnWords } from './columns.js';
 import type { GridTable } from './table.js';
@@ -95,6 +96,26 @@ export function withoutSecurity(text: string): { name: string; security: string 
 
 const ADDED_UP = 'and the rows of one company are added up';
 
+/** What we paid for a security, which says that a list of a company's securities is of ours. */
+const PAID = new Set(['cost', 'paidIn']);
+
+/** A list of nothing but the securities we have of one company: no column gives that company. */
+function ofOneCompany(found: Recognition, securities: ColumnUse): Recognition {
+  const { column } = securities;
+  const own: ColumnUse = {
+    column,
+    field: null,
+    strength: null,
+    reason: `it says which security each row is, ${ADDED_UP}`,
+    part: 'own',
+  };
+  return {
+    ...found,
+    columns: found.columns.map((use) => (use === securities ? own : use)),
+    missing: [...found.missing, 'company'],
+  };
+}
+
 /**
  * Marks the column that says which security a row is. Where the securities stand among the names
  * of the companies, that is the column of the companies.
@@ -107,6 +128,11 @@ export function withSecurities(found: Recognition, table: GridTable): Recognitio
   ];
   const company = found.columns.find(({ field }) => field === 'company');
   if (company === undefined || company.stands !== undefined) return found;
+  // Under "Security" with no company among them, the company is the one a title names. Without a
+  // cost they can as well be all the securities of that company, whoever has them.
+  const named = texts(company).filter((text) => !isTotalName(text));
+  const isOurs = found.columns.some(({ field }) => PAID.has(field ?? ''));
+  if (isOurs && named.length > 0 && named.every(isSecurity)) return ofOneCompany(found, company);
   if (texts(company).some(isSecurity)) {
     const said = `${upper(columnWords(company.column))} names the securities under each company, ${ADDED_UP}.`;
     return {
@@ -116,7 +142,8 @@ export function withSecurities(found: Recognition, table: GridTable): Recognitio
     };
   }
   const security = found.columns.find((use) => {
-    if (use === company || (use.field !== null && use.field !== 'note')) return false;
+    const isOther = use.field !== null && use.field !== 'note' && use.byCells !== true;
+    if (use === company || isOther) return false;
     const { key } = use.column.heading;
     return OVER_SECURITIES.has(key) || OVER_ROUNDS.has(key) || mostAre(texts(use), isSecurity);
   });

@@ -20,7 +20,7 @@ import type {
   OfferSource,
   OfferSummary,
   OfferTerm,
-  PaperKind,
+  DealPaperKind,
   PaperPart,
   PaperVersion,
   SharedBy,
@@ -335,7 +335,7 @@ export const checkWords = ({
 
 /* ---- Papers ---- */
 
-export const PAPER: Readonly<Record<PaperKind, { name: string; file: string }>> = {
+export const PAPER: Readonly<Record<DealPaperKind, { name: string; file: string }>> = {
   committee: { name: 'Committee paper', file: 'Word' },
   first_look: { name: 'First look', file: 'PowerPoint' },
 };

@@ -2,13 +2,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { bookReading } from '@pb/contracts';
-import type { BookFile, BookFinding, BookReading, BookUploadBody } from '@pb/contracts';
+import type {
+  BookChoices,
+  BookFile,
+  BookFinding,
+  BookReading,
+  BookUploadBody,
+} from '@pb/contracts';
 import { setCredential } from '../../app/session.js';
 import { fileNamed, mockBookApi } from '../../test/book-api.js';
 import type { BookApi } from '../../test/book-api.js';
 import { sentPosts } from '../../test/fixtures-valuations.js';
 import { renderWithQuery } from '../../test/render.js';
 import { navigate } from '../../test/router-mock.js';
+import { isRowLeftOut } from './choices.js';
 import { forgetHeldFiles, holdFiles } from './held-files.js';
 import { ReadingPage } from './Reading.js';
 import { STAND_IN_FILES } from './test-api.js';
@@ -44,6 +51,20 @@ function readAs(name: string, change: (reading: BookReading) => BookReading): vo
   const read = bookReading.parse(api.answer('POST', '/api/v1/book/readings', body)?.body);
   api.once(/\/book\/readings$/, () => ({ status: 200, body: change(read) }));
 }
+/** Has a file read so each time, with what was answered by then. */
+function keepReadingAs(
+  name: string,
+  change: (reading: BookReading, choices: BookChoices) => BookReading,
+): void {
+  for (let time = 0; time < 12; time += 1)
+    api.once(/\/book\/readings$/, () => {
+      const { choices = {} } = lastReading();
+      const body = { fileName: name, contentBase64: 'AAAA', choices };
+      const read = bookReading.parse(api.answer('POST', '/api/v1/book/readings', body)?.body);
+      return { status: 200, body: change(read, choices) };
+    });
+}
+const lastChoices = (): BookChoices => lastReading().choices ?? {};
 /** What a row says that cannot be added. */
 const wrong = (code: string, message: string): BookFinding => ({
   code,
@@ -413,6 +434,274 @@ describe('What was read', () => {
     expect(card('rows')).toHaveTextContent('A10"31 Feb 2026" is not a date.');
   });
 
+  it('leaves all rows of one reason out with one press, and takes them back in', async () => {
+    Element.prototype.scrollIntoView = vi.fn();
+    keepReadingAs(STAND_IN_FILES.flows, (reading) => ({
+      ...reading,
+      rows: reading.rows.map((row) =>
+        row.row < 32
+          ? {
+              ...row,
+              effect: 'problem',
+              findings: [wrong('no_investment', `Trial Works ${row.row} is not on record.`)],
+            }
+          : { ...row, effect: 'new', findings: [] },
+      ),
+    }));
+    await open(STAND_IN_FILES.flows);
+    const asked = card('to-settle');
+    expect(asked).toHaveTextContent('30 rows are about an investment that is not on record.');
+    // One of them says what is wrong; the other 29 are a press away.
+    expect(asked).toHaveTextContent('For example row 2: Trial Works 2 is not on record.');
+    expect(asked).not.toHaveTextContent('Trial Works 3 is');
+    await userEvent.click(within(asked).getByRole('button', { name: 'Show them' }));
+    expect(
+      within(card('rows')).getByRole('button', { name: 'From the question 30' }),
+    ).toHaveAttribute('aria-pressed', 'true');
+    await userEvent.click(within(asked).getByRole('button', { name: 'Leave them out' }));
+    await waitFor(() => expect(card('to-settle')).toHaveTextContent('All settled'));
+    expect(card('left-out-by-you')).toHaveTextContent('You left 30 rows of this file out.');
+    await userEvent.click(within(card('left-out-by-you')).getByRole('button'));
+    await waitFor(() => expect(card('to-settle')).toHaveTextContent('1 left'));
+    expect(screen.queryByTestId('left-out-by-you')).toBeNull();
+  });
+
+  it('keeps the last or the first of figures that are given twice', async () => {
+    const twice = (row: number): BookFinding => ({
+      ...wrong('rows_disagree', `Row ${row} gives another value.`),
+      field: 'value',
+      otherRow: { sheet: 'cash-flows.csv', row },
+    });
+    // Rows 6 to 9 say something else than rows 2 to 5, as long as both are read.
+    keepReadingAs(STAND_IN_FILES.flows, (reading, choices) => ({
+      ...reading,
+      rows: reading.rows
+        .filter(({ row }) => row < 10)
+        .map((row) => {
+          const isHeld = row.row > 5 && !isRowLeftOut(choices, row.sheet, row.row - 4);
+          const findings = isHeld ? [twice(row.row - 4)] : [];
+          return { ...row, kind: 'mark', effect: isHeld ? 'problem' : 'new', findings };
+        }),
+    }));
+    await open(STAND_IN_FILES.flows);
+    const press = (name: string) =>
+      userEvent.click(within(card('to-settle')).getByRole('button', { name }));
+    expect(card('to-settle')).toHaveTextContent(
+      '4 rows give another value than a row before them.',
+    );
+    // A large file takes seconds to be read again, and what was pressed counts at once.
+    const release = api.hold(/\/book\/readings$/);
+    await press('Keep the last of each');
+    expect(card('to-settle')).toHaveTextContent('All settled');
+    expect(card('to-settle')).toHaveTextContent('Done. The file is read again without them.');
+    await release();
+    await waitFor(() => expect(card('to-settle')).not.toHaveTextContent('Done.'));
+    expect(card('to-settle')).toHaveTextContent('All settled');
+    expect(lastChoices().sheets).toMatchObject([{ leaveOut: [2, 3, 4, 5] }]);
+    await press('Take them back in');
+    await waitFor(() => expect(card('to-settle')).toHaveTextContent('1 left'));
+    await press('Keep the first of each');
+    await waitFor(() => expect(lastChoices().sheets).toMatchObject([{ leaveOut: [6, 7, 8, 9] }]));
+  });
+
+  it('asks about many names at once, with one press for all of them', async () => {
+    const words = Array.from({ length: 28 }, (_, at) => `Trial Works ${at + 1}`);
+    keepReadingAs(STAND_IN_FILES.flows, (reading) => ({
+      ...reading,
+      rows: reading.rows.map((row, at) => {
+        const name = words[at];
+        // Three payments of companies that nobody knows under these names.
+        if (at >= 28 && at < 31)
+          return {
+            ...row,
+            effect: 'problem',
+            links: [
+              {
+                party: 'company',
+                name: `The ${words[at - 28] ?? ''}`,
+                state: 'new',
+                recordId: null,
+                recordName: null,
+                candidates: [],
+              },
+            ],
+            findings: [wrong('no_investment', 'It is not on record as an investment.')],
+          };
+        return name === undefined
+          ? { ...row, effect: 'new', findings: [] }
+          : {
+              ...row,
+              effect: 'new',
+              values: { ...row.values, company: `The ${name}` },
+              findings: [
+                {
+                  ...wrong('near_in_file', `"The ${name}" is close to "${name}" in row 2.`),
+                  severity: 'warning',
+                  field: 'company',
+                  otherName: name,
+                },
+              ],
+            };
+      }),
+    }));
+    await open(STAND_IN_FILES.flows);
+    const asked = card('to-settle');
+    expect(asked).toHaveTextContent('1 left');
+    expect(asked).toHaveTextContent('28 names are nearly the same as another one');
+    // Whether these are investments on record is known once the names are.
+    expect(asked).toHaveTextContent('3 rows wait for this answer.');
+    expect(asked).not.toHaveTextContent('not on record');
+    const names = within(asked).getByRole('list', { name: 'Names that are close' });
+    expect(within(names).getAllByRole('listitem')).toHaveLength(5);
+    await userEvent.click(within(asked).getByRole('button', { name: 'Show all 28' }));
+    expect(within(names).getAllByRole('listitem')).toHaveLength(28);
+    await userEvent.click(within(asked).getByRole('button', { name: 'Each pair is one' }));
+    await waitFor(() => expect(lastChoices().names).toHaveLength(28));
+    expect(lastChoices().names?.[0]).toEqual({
+      party: 'company',
+      name: 'The Trial Works 1',
+      recordId: null,
+      sameAs: 'Trial Works 1',
+    });
+    // One of them is another company after all.
+    const [one] = within(names).getAllByRole('group');
+    if (one === undefined) throw new Error('each name can be answered alone');
+    await userEvent.click(within(one).getByRole('button', { name: 'They are two' }));
+    await waitFor(() =>
+      expect(lastChoices().names?.filter(({ sameAs }) => sameAs === undefined)).toEqual([
+        { party: 'company', name: 'The Trial Works 1', recordId: null },
+      ]),
+    );
+  });
+
+  it('asks once what payments with the other sign are, and opens investments no list has', async () => {
+    keepReadingAs(STAND_IN_FILES.flows, (reading, choices) => {
+      const fixed = choices.sheets?.[0]?.fixed ?? {};
+      const rows = reading.rows.slice(0, 40).map((row, at) => {
+        const code = at < 6 ? 'sign_differs' : at < 9 ? 'no_investment' : null;
+        const askedAs = at < 6 ? 'paidOtherWay' : 'openHeld';
+        const note = { code: 'read_as_said', severity: 'note' as const, cell: null };
+        const said = { ...note, message: 'Read as money that came back.', field: 'amount' };
+        return code === null || fixed[askedAs] !== undefined
+          ? { ...row, effect: 'new' as const, findings: at < 6 ? [said] : [] }
+          : {
+              ...row,
+              effect: 'problem' as const,
+              findings: [{ ...wrong(code, 'It waits.'), field: 'amount', askedAs }],
+            };
+      });
+      const need = (field: string, about: number[], more = {}) =>
+        fixed[field] === undefined
+          ? [{ field, label: 'What are they?', reason: `${field} is asked.`, rows: about, ...more }]
+          : [];
+      const about = [
+        { name: 'Trial Works in Example Co-Invest', sheet: 'cash-flows.csv', row: 8, count: 3 },
+      ];
+      return {
+        ...reading,
+        rows,
+        sheets: reading.sheets.map((sheet) => ({
+          ...sheet,
+          needs: [
+            ...need('paidOtherWay', [2, 3, 4, 5, 6, 7]),
+            ...need('openHeld', [8, 9, 10], { about }),
+          ],
+        })),
+      };
+    });
+    await open(STAND_IN_FILES.flows);
+    const asked = card('to-settle');
+    // Two questions for nine rows, and nothing said a second time under them.
+    expect(asked).toHaveTextContent('2 left');
+    expect(asked).not.toHaveTextContent('It waits.');
+    expect(asked).toHaveTextContent(
+      '1 investment has payments or values in this file, and no list of holdings has it. 3 rows are about it.',
+    );
+    await userEvent.click(
+      within(asked).getByRole('button', { name: 'Money that came back for good' }),
+    );
+    await waitFor(() => expect(asked).toHaveTextContent('6 payments are read that way.'));
+    // They are lines of the file as before, and no payments that an answer made.
+    expect(document.body).not.toHaveTextContent('from your answer');
+    expect(document.body).not.toHaveTextContent('from an answer');
+    await userEvent.click(within(asked).getByRole('button', { name: 'Open them' }));
+    await waitFor(() => expect(asked).toHaveTextContent('All settled'));
+    await waitFor(() =>
+      expect(lastChoices().sheets?.[0]?.fixed).toEqual({
+        paidOtherWay: 'distribution',
+        openHeld: 'yes',
+      }),
+    );
+  });
+
+  it('folds what is only for checking behind one line in a large file', async () => {
+    keepReadingAs(STAND_IN_FILES.flows, (reading) => ({
+      ...reading,
+      rows: Array.from({ length: 301 }, (_, at) => {
+        const row = reading.rows[at % reading.rows.length];
+        if (row === undefined) throw new Error('the file has rows');
+        return {
+          ...row,
+          row: at + 2,
+          effect: at < 5 ? 'problem' : 'new',
+          findings: at < 5 ? [wrong('not_date', 'No date.')] : [],
+        };
+      }),
+    }));
+    await open(STAND_IN_FILES.flows);
+    const folded = card('folded');
+    expect(folded).not.toHaveAttribute('open');
+    expect(folded).toHaveTextContent('Check how it was read');
+    expect(within(folded).getByTestId('how-read')).toBeInTheDocument();
+    expect(folded).not.toContainElement(card('rows'));
+    // The totals are held against another source, which is a thing of its own.
+    const totals = card('folded-totals');
+    expect(totals).not.toHaveAttribute('open');
+    expect(totals).toContainElement(card('control-totals'));
+    expect(card('to-settle')).toHaveTextContent('You can also add what is ready now');
+  });
+
+  it('gives a large file as a list of its sheets, each with its rows behind its name', async () => {
+    readAs(STAND_IN_FILES.flows, (reading) => ({
+      ...reading,
+      sheets: reading.sheets.flatMap((sheet) => [sheet, { ...sheet, name: 'Later payments' }]),
+      rows: Array.from({ length: 1301 }, (_, at) => {
+        const row = reading.rows[at % reading.rows.length];
+        if (row === undefined) throw new Error('the file has rows');
+        const isLater = at >= 40;
+        const isHeld = isLater && at < 46;
+        return {
+          ...row,
+          sheet: isLater ? 'Later payments' : row.sheet,
+          row: at + 2,
+          title: `Payment ${at + 1}`,
+          effect: isHeld ? 'problem' : 'new',
+          findings: isHeld ? [wrong('not_date', 'No date.')] : [],
+        };
+      }),
+    }));
+    await open(STAND_IN_FILES.flows);
+    const rows = card('rows');
+    const [first, later, ...others] = within(rows).getAllByTestId('rows-of-sheet');
+    if (first === undefined || later === undefined) throw new Error('the file has two sheets');
+    expect(others).toEqual([]);
+    expect(first).toHaveTextContent('cash-flows.csv40 rows');
+    expect(later).toHaveTextContent('Later payments1,261 rows, 6 to settle');
+    // Nothing of it is drawn before somebody asks.
+    expect(within(rows).queryByText('Payment 1')).toBeNull();
+    await userEvent.click(within(first).getByText('cash-flows.csv'));
+    expect(await within(first).findByText('Payment 1')).toBeInTheDocument();
+    expect(within(rows).queryByText('Payment 41')).toBeNull();
+    // Whoever says which rows they want sees them at once.
+    await userEvent.click(within(rows).getByRole('button', { name: 'To settle 6' }));
+    expect(within(rows).getByText('Payment 41')).toBeInTheDocument();
+    expect(within(rows).queryByTestId('rows-of-sheet')).toBeNull();
+    await userEvent.click(within(rows).getByRole('button', { name: 'All 1,301' }));
+    expect(within(rows).getAllByTestId('rows-of-sheet')).toHaveLength(2);
+    await userEvent.type(within(rows).getByRole('searchbox', { name: 'Find a row' }), 'nt 1300');
+    expect(await within(rows).findByText('Payment 1300')).toBeInTheDocument();
+  });
+
   it('tells a record to add from a cell to correct, and from what neither helps', async () => {
     const say = async (...findings: BookFinding[]): Promise<HTMLElement> => {
       readAs(STAND_IN_FILES.flows, (reading) => ({
@@ -432,16 +721,22 @@ describe('What was read', () => {
     );
     cleanup();
     forgetHeldFiles();
-    expect(await say(missing, wrong('not_date', 'It has no date.'))).toHaveTextContent(
-      'What is not on record can be added under Records while this file waits here. Correct the rest in the file and add the file again, or leave the rows out.',
+    // Two reasons are two things to settle, each with what helps for it.
+    const both = await say(missing, wrong('not_date', 'It has no date.'));
+    expect(both).toHaveTextContent('2 left');
+    expect(both).toHaveTextContent(
+      'This file waits here while you add what is missing under Records, and is read again when you come back.',
+    );
+    expect(both).toHaveTextContent(
+      'Correct them in the file and add the file again, or leave the rows out.',
     );
     cleanup();
     forgetHeldFiles();
-    const euro = await say(wrong('currency', 'This is in EUR. The book holds USD only for now.'));
-    expect(euro).toHaveTextContent(
+    const later = await say(wrong('kind', 'This kind of record is not taken in yet.'));
+    expect(later).toHaveTextContent(
       'Nothing in the file is wrong: leave the rows out for now, or let them wait.',
     );
-    expect(euro).not.toHaveTextContent('Correct');
+    expect(later).not.toHaveTextContent('Correct');
   });
 
   it('folds how a sheet was read when it is sure, and opens it when it is not', async () => {
@@ -511,6 +806,42 @@ describe('What was read', () => {
       /Check the year of this date\. Until then Sep 30, 2026 is used\./,
     );
     expect(sentPosts().filter(([path]) => path.endsWith('/book/readings'))).toHaveLength(1);
+  });
+
+  it('leaves the currency empty where each row has its own, and takes one for every row', async () => {
+    const readings = (): number =>
+      sentPosts().filter(([path]) => path.endsWith('/book/readings')).length;
+    readAs(STAND_IN_FILES.holdings, (reading) => ({
+      ...reading,
+      sheets: reading.sheets.map((sheet) => ({
+        ...sheet,
+        fixed: [
+          {
+            field: 'currency',
+            value: '',
+            from: 'what each row is about, because the file names none',
+          },
+        ],
+      })),
+    }));
+    await open(STAND_IN_FILES.holdings);
+    const how = within(card('how-read'));
+    await userEvent.click(how.getByText('Holdings', { selector: '.pb-book-sheet-name' }));
+    const currency = how.getByLabelText('Currency');
+    expect(currency).toHaveValue('');
+    expect(currency).toHaveAccessibleDescription(
+      'From what each row is about, because the file names none',
+    );
+    // Passing through the field answers nothing, so the file is not read again.
+    await userEvent.click(currency);
+    await userEvent.tab();
+    expect(readings()).toBe(1);
+    await userEvent.type(currency, 'EUR');
+    await userEvent.tab();
+    await waitFor(() => expect(readings()).toBe(2), { timeout: 3000 });
+    expect(lastReading().choices?.sheets).toEqual([
+      { sheet: 'Holdings', use: true, fixed: { currency: 'EUR' } },
+    ]);
   });
 
   it('offers a column where its cells do not fit what it is read as', async () => {
@@ -788,6 +1119,82 @@ describe('What was read', () => {
     });
   });
 
+  it('asks whether a notice replaces the one on record, and shows what a yes changes', async () => {
+    const change = (
+      reading: BookReading,
+      found: Pick<BookFinding, 'code' | 'severity' | 'message'>,
+      row: Partial<BookReading['rows'][number]> = {},
+    ): BookReading => ({
+      ...reading,
+      rows: reading.rows.map((one) => ({
+        ...one,
+        ...row,
+        findings: [...one.findings, { field: null, cell: null, ...found }],
+      })),
+    });
+    readAs(STAND_IN_FILES.call, (reading) => ({
+      ...change(reading, {
+        code: 'same_money',
+        severity: 'warning',
+        message: 'On record is a capital call of 2,200,000.',
+      }),
+      sheets: reading.sheets.map((sheet) => ({
+        ...sheet,
+        needs: [
+          {
+            field: 'sameNotice',
+            label: 'Does it replace the notice on record?',
+            reason: 'It says nearly the same.',
+            rows: reading.rows.map(({ row }) => row),
+          },
+        ],
+      })),
+    }));
+    await open(STAND_IN_FILES.call);
+    const asked = card('to-settle');
+    expect(asked).toHaveTextContent('Does it replace the notice on record?');
+    expect(within(asked).getByRole('list', { name: 'What it is asked about' })).toHaveTextContent(
+      /\$2,250,000, due Jul 7, 2026$/,
+    );
+    // It holds nothing back: whoever knows better adds the notice as it is.
+    expect(within(bar()).getByRole('button', { name: /^Add/ })).not.toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+    readAs(STAND_IN_FILES.call, (reading) =>
+      change(
+        reading,
+        {
+          code: 'corrects_notice',
+          severity: 'note',
+          message: 'It takes the place of the notice on record.',
+        },
+        {
+          effect: 'changed',
+          changes: [
+            {
+              field: 'amount',
+              label: 'Amount called',
+              before: '2200000.00',
+              after: '2250000.00',
+            },
+          ],
+        },
+      ),
+    );
+    await userEvent.click(
+      within(asked).getByRole('button', { name: 'Yes, correct what is on record' }),
+    );
+    await settled();
+    expect(asked).toHaveTextContent(
+      'The notice on record is corrected: the rows below say what changes.',
+    );
+    expect(asked).toHaveTextContent('All settled');
+    expect(lastReading().choices?.sheets?.[0]?.fixed).toEqual({ sameNotice: 'yes' });
+    // Its amount is read on the paper, and not taken from the answer.
+    expect(document.body).not.toHaveTextContent('Your answer');
+  });
+
   it('offers to start over when the answers cannot be read', async () => {
     await open(STAND_IN_FILES.holdings);
     api.once(/\/book\/readings$/, () => ({
@@ -809,7 +1216,8 @@ describe('What was read', () => {
     );
     await userEvent.click(within(notice).getByRole('button', { name: /Start over/ }));
     await waitFor(() => expect(screen.queryByTestId('not-read')).toBeNull(), { timeout: 3000 });
-    expect(bar()).toHaveFocus();
+    // The bar takes the focus once the notice is gone, a moment after it.
+    await waitFor(() => expect(bar()).toHaveFocus());
     expect(within(bar()).getByRole('button', { name: 'Add 41 rows' })).not.toHaveAttribute(
       'aria-disabled',
       'true',

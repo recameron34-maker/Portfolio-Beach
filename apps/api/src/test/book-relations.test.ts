@@ -346,7 +346,10 @@ describe('what a client committed to a vehicle', () => {
 describe('a client', () => {
   it('is listed, and renamed with the name it had kept', async () => {
     const { id, values } = await only('client', 'pension');
-    expect(values).toEqual({ client: CLIENT });
+    // Nothing else was said of it: every other fact is there, and open.
+    expect(Object.entries(values).filter(([, value]) => value !== null)).toEqual([
+      ['client', CLIENT],
+    ]);
     await ops.enter({
       kind: 'client',
       recordId: id,

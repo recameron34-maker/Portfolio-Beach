@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { BookChoices, BookFinding, BookReading } from '@pb/contracts';
+import type { BookChoices, BookFinding, BookReading, BookRow } from '@pb/contracts';
 import { bookReading } from '@pb/contracts';
 import { askedBy, ownProblems, withMisreadColumns } from './book.js';
+import type { NameItem } from './book.js';
 import {
   sayColumn,
   sayExcept,
@@ -11,7 +12,24 @@ import {
   saySheetKind,
   saySheetUsed,
 } from './choices.js';
-import { givenBy, problemReasons, questionsNow, rowsAbout, rowsWithProblems } from './settle.js';
+import {
+  givenBy,
+  groupsOf,
+  isPair,
+  oneOfEach,
+  otherOf,
+  openAnyway,
+  problemReasons,
+  questionsNow,
+  reasonTitle,
+  rowsAbout,
+  rowsWithProblems,
+  saidPair,
+  sayPair,
+  thingsToSettle,
+  waitForNames,
+} from './settle.js';
+import type { ProblemReason } from './settle.js';
 import { standInBook, STAND_IN_FILES } from './test-api.js';
 
 const book = standInBook();
@@ -310,7 +328,7 @@ describe('two new names of one file that are close', () => {
     expect(item).toMatchObject({ is: 'name', candidates: [] });
     expect(item).toHaveProperty(
       'reason',
-      '"Example Lagoon Fund I" is close to "Example Lagon Fund I" in row 8. They are opened as two fund records. If they are one, write the same name in both rows.',
+      '"Example Lagoon Fund I" is close to "Example Lagon Fund I" in row 8: they are opened as two fund records.',
     );
     expect(now(sayName({}, 'fund', 'Example Lagoon Fund I', null))).toContain(
       'name|fund|Example Lagoon Fund I, settled',
@@ -321,6 +339,122 @@ describe('two new names of one file that are close', () => {
     const row = first.rows.find((one) => one.values.fund === 'Example Lagoon Fund I');
     if (row === undefined) throw new Error('the file names it');
     expect(ownProblems(row, first.sheets)).toEqual([]);
+  });
+});
+
+describe('names that are written in two ways', () => {
+  const near = (name: string, otherName: string, row: number): BookRow => {
+    const [any] = first.rows;
+    if (any === undefined) throw new Error('the file has rows');
+    const message = `"${name}" is close to "${otherName}" in row 2: they are opened as two company records.`;
+    return {
+      ...any,
+      kind: 'cash_flow',
+      row,
+      effect: 'new',
+      values: { company: name },
+      links: [],
+      findings: [
+        {
+          code: 'near_in_file',
+          severity: 'warning',
+          message,
+          field: 'company',
+          cell: null,
+          otherName,
+        },
+      ],
+    };
+  };
+  const pairs = ['One', 'Two', 'Three', 'Four'].map((name, at) =>
+    near(`Trial The ${name} Works`, `Trial ${name} Works`, 10 + at),
+  );
+  const reading: BookReading = { ...first, sheets: [], rows: pairs };
+  const items = askedBy(reading);
+
+  it('name the other one, and can be said to be it', () => {
+    const [item] = items;
+    if (item?.is !== 'name') throw new Error('a name is asked about');
+    expect(item).toMatchObject({ candidates: [], otherName: 'Trial One Works' });
+    const same = sayPair({}, item, true);
+    expect(same.names).toEqual([
+      { party: 'company', name: 'Trial The One Works', recordId: null, sameAs: 'Trial One Works' },
+    ]);
+    expect(saidPair(same, item)).toBe('same');
+    const two = sayPair(same, item, false);
+    expect(two.names).toEqual([{ party: 'company', name: 'Trial The One Works', recordId: null }]);
+    expect(saidPair(two, item)).toBe('two');
+    expect(saidPair({}, item)).toBeNull();
+  });
+
+  it('are asked together once they are many, and count as one thing', () => {
+    const questions = questionsNow(items, {}, reading, {});
+    const [together, ...others] = groupsOf(questions);
+    expect(others).toEqual([]);
+    expect(together).toMatchObject({ pairs: questions });
+    expect(thingsToSettle(reading, {})).toBe(1);
+    // A few stand one by one.
+    expect(groupsOf(questions.slice(0, 3))).toEqual(questions.slice(0, 3));
+    expect(thingsToSettle({ ...reading, rows: pairs.slice(0, 3) }, {})).toBe(3);
+  });
+
+  it('hold the rows that no investment is known for only because of them', () => {
+    const lost = (name: string, row: number, more: BookRow['findings'] = []): BookRow => ({
+      ...near(name, '', row),
+      effect: 'problem',
+      links: [
+        { party: 'company', name, state: 'new', recordId: null, recordName: null, candidates: [] },
+      ],
+      findings: [
+        {
+          code: 'no_investment',
+          severity: 'error',
+          message: `${name} is not on record as an investment of Trial Fund.`,
+          field: 'company',
+          cell: null,
+        },
+        ...more,
+      ],
+    });
+    const rows = [...pairs, lost('Trial The One Works', 40), lost('Trial The Two Works', 41)];
+    // Nobody has said yet whether the names are one, so the question about them is the only one.
+    expect(problemReasons({ ...reading, rows })).toEqual([]);
+    expect(waitForNames({ ...reading, rows })).toHaveLength(2);
+    expect(thingsToSettle({ ...reading, rows }, {})).toBe(1);
+    // Another company has no such name, and what else is wrong with a row is still said.
+    const other = lost('Trial Reef Works', 42);
+    const wrong = lost('Trial The One Works', 43, [
+      { code: 'missing', severity: 'error', message: 'No amount.', field: 'amount', cell: null },
+    ]);
+    expect(problemReasons({ ...reading, rows: [...rows, other, wrong] })).toMatchObject([
+      { code: 'no_investment', rows: 1, about: [other] },
+      { code: 'missing', rows: 1, about: [wrong] },
+    ]);
+    // Once the names are said to be two, there is no such investment.
+    const said = rows.slice(pairs.length);
+    expect(problemReasons({ ...reading, rows: said })).toMatchObject([
+      { code: 'no_investment', rows: 2 },
+    ]);
+  });
+
+  it('count as one question that holds nothing back', () => {
+    expect(openAnyway(reading, {})).toBe(1);
+    expect(openAnyway({ ...reading, rows: pairs.slice(0, 2) }, {})).toBe(2);
+  });
+
+  it('are the one on record when there is one', () => {
+    const item: NameItem = {
+      is: 'name',
+      key: 'name|vehicle|Trial Primry Program',
+      party: 'vehicle',
+      name: 'Trial Primry Program',
+      candidates: [{ id: '7d8f0c1e-0000-4000-8000-000000000001', name: 'Trial Primary Program' }],
+    };
+    expect(otherOf(item)).toBe('Trial Primary Program');
+    expect(sayPair({}, item, true).names).toEqual([
+      { party: 'vehicle', name: item.name, recordId: '7d8f0c1e-0000-4000-8000-000000000001' },
+    ]);
+    expect(isPair({ ...item, candidates: [...item.candidates, ...item.candidates] })).toBe(false);
   });
 });
 
@@ -399,7 +533,7 @@ describe('why rows cannot be added', () => {
         contentBase64: 'AAAA',
       })?.body,
     );
-    expect(problemReasons(flows)).toEqual([
+    expect(problemReasons(flows)).toMatchObject([
       { rows: 1, words: '"2026-13-02" is not a date.', help: 'file' },
       { rows: 1, words: '"see note" is not a number.', help: 'file' },
     ]);
@@ -407,9 +541,96 @@ describe('why rows cannot be added', () => {
     const [bad] = flows.rows.filter((row) => row.effect === 'problem');
     if (bad === undefined) throw new Error('a row of the file cannot be read');
     const many = { ...flows, rows: [bad, { ...bad, row: 300 }, { ...bad, row: 301 }] };
-    expect(problemReasons(many)).toEqual([
-      { rows: 3, words: '"2026-13-02" is not a date.', help: 'file' },
+    expect(problemReasons(many)).toMatchObject([
+      { rows: 3, words: '"2026-13-02" is not a date.', help: 'file', about: many.rows },
     ]);
+  });
+
+  it('keeps the first or the last of figures that are given twice', () => {
+    const [any] = first.rows;
+    if (any === undefined) throw new Error('the file has rows');
+    const twice = (row: number, other: number, kind: BookRow['kind'] = 'mark'): BookRow => ({
+      ...any,
+      kind,
+      sheet: 'Values',
+      row,
+      effect: 'problem',
+      links: [],
+      findings: [
+        {
+          code: 'rows_disagree',
+          severity: 'error',
+          message: `Row ${other} gives another value.`,
+          field: 'value',
+          cell: null,
+          otherRow: { sheet: 'Values', row: other },
+        },
+      ],
+    });
+    const of = (...rows: BookRow[]) => {
+      const [reason] = problemReasons({ ...first, sheets: [], rows });
+      if (reason === undefined) throw new Error('they are held back');
+      return { title: reasonTitle(reason), kept: oneOfEach(reason) };
+    };
+    const at = (...rows: number[]) => rows.map((row) => ({ sheet: 'Values', row }));
+    // Rows 9 and 12 say something else than row 5, and row 20 than row 14.
+    expect(of(twice(9, 5), twice(12, 5), twice(20, 14))).toEqual({
+      title: '3 rows give another value than a row before them.',
+      kept: { first: at(9, 12, 20), last: at(5, 9, 14) },
+    });
+    // A row of a holding says more than the one figure: none of it is thrown away for that.
+    expect(of(twice(9, 5, 'holding')).kept).toBeNull();
+  });
+
+  it('is said in plain words for the ones that hold many rows', () => {
+    const title = (code: string, field: string | null, rows = 2): string =>
+      reasonTitle({ code, field, kind: 'cash_flow', rows });
+    expect(title('no_investment', 'company')).toBe(
+      '2 rows are about an investment that is not on record.',
+    );
+    expect(title('no_commitment', 'fund', 1)).toBe(
+      '1 row is about a commitment that is not on record.',
+    );
+    expect(title('missing', 'date')).toBe('2 rows have no date.');
+    expect(title('missing', null, 1)).toBe('1 row lacks a figure or a name.');
+    expect(title('sign_differs', 'amount')).toBe(
+      '2 rows have another sign than the rest of their sheet.',
+    );
+    expect(title('not_date', 'date')).toBe('2 rows cannot be added as they are.');
+  });
+
+  it('is not said of rows that a question above settles', () => {
+    const [any] = first.rows;
+    if (any === undefined) throw new Error('the file has rows');
+    const row: BookRow = {
+      ...any,
+      kind: 'mark',
+      sheet: 'Values',
+      effect: 'problem',
+      links: [],
+      findings: [
+        {
+          code: 'no_investment',
+          severity: 'error',
+          message: 'It is not on record.',
+          field: 'company',
+          cell: null,
+          askedAs: 'openHeld',
+        },
+      ],
+    };
+    const sheet = first.sheets[0];
+    if (sheet === undefined) throw new Error('the file has a sheet');
+    const need = { field: 'openHeld', label: 'Open them?', reason: 'They are in no list.' };
+    // Asked under the first sheet that names one of them, for every sheet that does.
+    const sheets = [
+      { ...sheet, name: 'Cash flows', use: true, needs: [need] },
+      { ...sheet, name: 'Values', use: true, needs: [] },
+    ];
+    expect(problemReasons({ ...first, sheets, rows: [row] })).toEqual([]);
+    // Once it is answered with no, they are held back like any other.
+    const without = sheets.map((one) => ({ ...one, needs: [] }));
+    expect(problemReasons({ ...first, sheets: without, rows: [row] })).toHaveLength(1);
   });
 
   it('tells a record that is missing from a cell to correct', () => {
@@ -422,21 +643,22 @@ describe('why rows cannot be added', () => {
         },
       })?.body,
     );
-    expect(problemReasons(statement)).toEqual([
+    expect(problemReasons(statement)).toMatchObject([
       { rows: 1, words: expect.stringMatching(/^No commitment to /), help: 'record' },
     ]);
-    // Another currency is no mistake of the file: there is nothing to correct and nothing to add.
     const [row] = statement.rows;
     if (row === undefined) throw new Error('the paper is a record');
-    const inEuro: BookFinding = {
-      code: 'currency',
-      severity: 'error',
-      message: 'This is in EUR. The book holds USD only for now.',
-      field: 'currency',
-      cell: null,
+    const held = (code: string, message: string, field: string | null): ProblemReason[] => {
+      const why: BookFinding = { code, severity: 'error', message, field, cell: null };
+      return problemReasons({ ...statement, rows: [{ ...row, findings: [why] }] });
     };
-    expect(problemReasons({ ...statement, rows: [{ ...row, findings: [inEuro] }] })).toEqual([
-      { rows: 1, words: inEuro.message, help: 'nothing' },
+    // A kind that is not taken in is no mistake of the file: there is nothing to correct in it.
+    const notYet = 'This kind of record is not taken in yet.';
+    expect(held('kind', notYet, null)).toMatchObject([{ rows: 1, words: notYet, help: 'nothing' }]);
+    // An amount in another currency than its investment is given again in the investment's own.
+    const inPounds = 'Trial Alder Works is kept in EUR and this row says GBP.';
+    expect(held('currency', inPounds, 'currency')).toMatchObject([
+      { rows: 1, words: inPounds, help: 'file' },
     ]);
   });
 });

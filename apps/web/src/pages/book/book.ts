@@ -16,6 +16,7 @@ import type {
   BookScale,
   BookSheet,
   IntakeCounts,
+  IntakeFile,
 } from '@pb/contracts';
 import { DECIMAL_PATTERN, mayRecordKind } from '@pb/contracts';
 import { D } from '@pb/calc';
@@ -45,7 +46,7 @@ import {
 } from '../../lib/format.js';
 import type { FileColumn } from '../../lib/table-file.js';
 import { mayUse, routeRoles } from '../pipeline/pipeline.js';
-import { answersTo, isAboutTotals, listAsked, mayBeEmpty } from './answers.js';
+import { answersTo, listAsked } from './answers.js';
 import { asTyped } from './form-values.js';
 
 /*
@@ -83,6 +84,22 @@ export const BOOK_ROLES = {
     'approver',
     'auditor',
   ]),
+  /** Ask to take back what a file or a form wrote, and decide on it when somebody else asked. */
+  takeBack: rolesOf('POST', '/book/files/{id}/take-back/commands', [
+    'operations',
+    'deal_team',
+    'approver',
+  ]),
+  /** Look at two records that may be one. */
+  doubles: rolesOf('GET', '/book/doubles', ['operations', 'deal_team', 'approver', 'auditor']),
+  /** Say whether they are one, and decide on it when somebody else asked. */
+  join: rolesOf('POST', '/book/doubles/{kind}/{stays}/{leaves}/commands', [
+    'operations',
+    'deal_team',
+    'approver',
+  ]),
+  /** Decide on what somebody else asked for: taking something back, joining two, undoing it. */
+  approve: ['approver'],
   /** Turn down a row that was never settled (docs/18 section 2). */
   turnDownUnsettled: ['operations'],
   /** Change a value that is locked (decision 0041, D9). */
@@ -234,10 +251,15 @@ export const EFFECT_TONES: Readonly<Record<BookEffect, Tone>> = {
 };
 
 /** Where a row of a file taken in stands. */
-export type Standing = 'added' | 'on_record' | 'waiting' | 'to_settle' | 'turned_down';
+export type Standing =
+  'added' | 'on_record' | 'waiting' | 'to_settle' | 'turned_down' | 'taken_back';
+
+/** What says where a row stands. */
+export type RowStanding = Pick<BookRow, 'status' | 'effect' | 'takenBack'>;
 
 /** A row that says what is on record already adds nothing, whether it was approved with the rest or waits. */
-export function standingOf(row: Pick<BookRow, 'status' | 'effect'>): Standing {
+export function standingOf(row: RowStanding): Standing {
+  if (row.takenBack === true) return 'taken_back';
   if (row.status === 'rejected') return 'turned_down';
   if (row.status === 'flagged') return 'to_settle';
   if (row.effect === 'unchanged') return 'on_record';
@@ -250,6 +272,7 @@ export const STANDING_WORDS: Readonly<Record<Standing, string>> = {
   waiting: 'Waiting',
   to_settle: 'To settle',
   turned_down: 'Turned down',
+  taken_back: 'Taken back',
 };
 
 export const STANDING_TONES: Readonly<Record<Standing, Tone>> = {
@@ -258,6 +281,7 @@ export const STANDING_TONES: Readonly<Record<Standing, Tone>> = {
   waiting: 'watch',
   to_settle: 'bad',
   turned_down: 'neutral',
+  taken_back: 'neutral',
 };
 
 /** "38 new, 3 changed, 1 to settle": what there is, and never a zero. */
@@ -373,9 +397,29 @@ export function addedSince(
 export const addedWords = (n: number): string =>
   n === 0 ? 'Nothing was added.' : `${rowsText(n)} added to the book.`;
 
+/**
+ * Who turned a row down, when and why; or that what it wrote was taken back. Null for a row whose
+ * state says all there is to say.
+ */
+export function becameWords({ status, decided, takenBack }: BookRow): string | null {
+  if (takenBack === true)
+    return 'What it wrote was taken back with the file: the page of the file says when, by whom and why.';
+  if (status !== 'rejected' || decided === undefined) return null;
+  const by = decided.by === null ? '' : ` by ${decided.by}`;
+  const why = decided.reason === null ? '' : `: ${sentence(decided.reason)}`;
+  return `Turned down on ${formatDate(dayOf(decided.at))}${by}${why === '' ? '.' : why}`;
+}
+
 /** What became of the rows of a file taken in: "41 added, 1 to settle". */
-export function takenWords(rows: readonly Pick<BookRow, 'status' | 'effect'>[]): string {
-  const many = { added: 0, on_record: 0, waiting: 0, to_settle: 0, turned_down: 0 };
+export function takenWords(rows: readonly RowStanding[]): string {
+  const many = {
+    added: 0,
+    on_record: 0,
+    waiting: 0,
+    to_settle: 0,
+    turned_down: 0,
+    taken_back: 0,
+  };
   for (const row of rows) many[standingOf(row)] += 1;
   const parts = [
     many.added > 0 ? `${count(many.added)} added` : '',
@@ -383,6 +427,7 @@ export function takenWords(rows: readonly Pick<BookRow, 'status' | 'effect'>[]):
     many.waiting > 0 ? `${count(many.waiting)} waiting` : '',
     many.to_settle > 0 ? `${count(many.to_settle)} to settle` : '',
     many.turned_down > 0 ? `${count(many.turned_down)} turned down` : '',
+    many.taken_back > 0 ? `${count(many.taken_back)} taken back` : '',
   ].filter((part) => part !== '');
   return parts.length === 0 ? 'No rows' : parts.join(', ');
 }
@@ -409,14 +454,32 @@ export const standingOfFile = (rows: readonly Pick<BookRow, 'status'>[]): FileSt
 });
 
 /** Rows of a file that nobody has decided on yet. */
-const undecided = (counts: IntakeCounts): number => counts.new + counts.validated + counts.approved;
+export const undecided = (counts: IntakeCounts): number =>
+  counts.new + counts.validated + counts.approved;
+
+/** What became of a file besides its rows, where that is the first thing to say of it. */
+const OUTCOME_WORDS: Readonly<
+  Record<NonNullable<IntakeFile['outcome']>, { words: string; tone: Tone }>
+> = {
+  taken_back: { words: 'Taken back', tone: 'neutral' },
+  partly_taken_back: { words: 'Partly taken back', tone: 'neutral' },
+  take_back_asked: { words: 'Waits to be taken back', tone: 'watch' },
+  set_aside: { words: 'Set aside', tone: 'neutral' },
+};
 
 /**
  * Where a file stands, from the counts of the list alone. They cannot tell a row that was on
  * record already from one that waits or one that was added, so no number is said for either.
  */
-export function leftWords(counts: IntakeCounts): { words: string; tone: Tone } {
+export function leftWords(
+  counts: IntakeCounts,
+  outcome?: IntakeFile['outcome'],
+): { words: string; tone: Tone } {
   const { flagged, promoted, rejected } = counts;
+  // What was added before a newer reading took its place is in the book as before.
+  if (outcome === 'set_aside' && promoted > 0)
+    return { words: 'Partly added, set aside', tone: 'neutral' };
+  if (outcome !== undefined) return OUTCOME_WORDS[outcome];
   const waits = undecided(counts) > 0;
   const added = promoted > 0 ? (waits ? 'Partly added' : 'Added') : waits ? 'Not added yet' : '';
   if (waits || flagged > 0) {
@@ -455,7 +518,7 @@ export function amountText(value: string, currency: string | null, cents = false
 /** A field as far as its values are worded by it. */
 type Worded = Pick<BookField, 'type' | 'counts'>;
 
-const isAmount = (field: Worded | undefined): boolean =>
+export const isAmount = (field: Worded | undefined): boolean =>
   field?.type === 'amount' || field?.type === 'signed';
 
 /** At least `places` decimals, and every further digit the figure has. */
@@ -509,8 +572,12 @@ export function valueText(
   }
 }
 
-export const currencyOf = (row: Pick<BookRow, 'values'>): string | null =>
-  row.values.currency ?? null;
+/**
+ * The currency the amounts of a record are in. The sheets of investor relations name theirs apart
+ * from that of the book: what a client may commit, and the sizes it commits as it reports.
+ */
+export const currencyOf = ({ values }: Pick<BookRow, 'values'>): string | null =>
+  values.currency ?? values.inCurrency ?? values.reportingCurrency ?? null;
 
 /** What a change was and is, two amounts to the same places so that they compare. */
 export function changeText(
@@ -559,7 +626,7 @@ export const TOLD_BY: Readonly<Record<BookKind, readonly string[]>> = {
   sponsor: ['tier', 'geography'],
   fund: ['sponsor', 'vintage', 'strategy', 'managementFee', 'termEnd'],
   company: ['sector', 'geography', 'headOfficeCity'],
-  client: [],
+  client: ['status', 'investorType', 'lookedAfterBy'],
   client_commitment: ['committed', 'commitmentDate'],
   contact: ['title', 'sponsor', 'email'],
   deal: ['sponsor', 'dealType', 'stage', 'targetCommitment'],
@@ -567,9 +634,18 @@ export const TOLD_BY: Readonly<Record<BookKind, readonly string[]>> = {
   base_case: ['caseDate', 'plannedExit', 'exitMultiple', 'moic', 'irr'],
   base_case_year: ['periodEnd', 'revenueLtm', 'ebitdaLtm', 'netDebt', 'caseDate'],
   commitment_plan: ['year', 'planned'],
+  exchange_rate: ['date', 'dollars'],
   security: ['securityClass', 'securityType', 'sharesHeld', 'cost', 'costPerShare'],
   security_right: ['securityClass', 'rightType', 'summary'],
   restricted_name: ['reason', 'startsOn', 'endsOn'],
+  client_person: ['role', 'title', 'email', 'phone', 'stillThere'],
+  client_meeting: ['date', 'contactKind', 'about', 'nextStep', 'nextStepBy', 'nextStepDue'],
+  client_request: ['status', 'due', 'askedOn', 'askedBy', 'handledBy'],
+  client_report: ['reportKind', 'about', 'howOften', 'daysAfter', 'form', 'goesTo'],
+  client_term: ['about', 'topic', 'toDo', 'due', 'endsOn'],
+  client_interest: ['stage', 'likelyAmount', 'howSure', 'decisionExpected', 'nextStep'],
+  client_date: ['date', 'repeats', 'about'],
+  client_answer: ['answer', 'topic', 'approvedBy', 'lookAgainOn'],
 };
 
 /** The columns of a list of a kind: what the kind is told by, each only where something stands in it. */
@@ -715,6 +791,13 @@ export const columnFindings = (sheet: BookSheet, letter: string): BookFinding[] 
     return /^\d+$/.test(row) && Number(row) <= (sheet.headerRow ?? 0);
   });
 
+/**
+ * What is said once for the figures of a sheet that another entry over the same rows has: the
+ * figures of a company beside our position in it (decision 0041, D51). None of its columns says it.
+ */
+export const saidOfTheOther = (sheet: BookSheet): BookFinding | undefined =>
+  sheet.findings.find(({ code }) => code === 'second_kind');
+
 type StatedTotal = BookSheet['totals'][number];
 
 /** What the reader says of a total: that rounding explains the difference, or that nothing does. */
@@ -723,7 +806,9 @@ export const totalFinding = (sheet: BookSheet, total: StatedTotal): BookFinding 
     ({ code, field, cell }) =>
       code.startsWith('total_') &&
       field === total.field &&
-      cell?.replace(/^[A-Z]+/, '') === String(total.row),
+      (total.cell === undefined
+        ? cell?.replace(/^[A-Z]+/, '') === String(total.row)
+        : cell === total.cell),
   );
 
 /** What the reader says of a sheet that is not about one of its columns or totals. */
@@ -735,9 +820,11 @@ export const sheetFindings = (sheet: BookSheet): BookFinding[] => {
   return sheet.findings.filter((finding) => !elsewhere.has(finding));
 };
 
-/** The currency every amount of a sheet is in, when the sheet has one for all of them. */
-export const sheetCurrency = (sheet: BookSheet): string | null =>
-  sheet.fixed.find((fact) => fact.field === 'currency')?.value ?? null;
+/** The currency every amount of a sheet is in, when the sheet has one for all of them; its place is empty where each row has its own. */
+export const sheetCurrency = (sheet: BookSheet): string | null => {
+  const value = sheet.fixed.find((fact) => fact.field === 'currency')?.value;
+  return value === undefined || value === '' ? null : value;
+};
 
 /** A total its rows do not add up to, when nothing the reader found explains it. */
 export const isApart = (sheet: BookSheet, total: StatedTotal): boolean =>
@@ -784,6 +871,8 @@ export interface NeedItem {
   same?: string;
   /** The rows it is about, when it is not about all of them. */
   rows?: number[] | undefined;
+  /** What it is asked about one by one, wherever in the file its rows stand. */
+  about?: BookSheet['needs'][number]['about'];
 }
 
 /** What a sheet needs of the person: what the reading asks, and what these pages ask of a column. */
@@ -852,6 +941,8 @@ export interface NameItem {
   name: string;
   /** The records it is close to; none when it is close to another new name of the same file. */
   candidates: BookLink['candidates'];
+  /** The other new name of the file it is close to: it can be said to be that one. */
+  otherName?: string;
   /** What the reading says of two new names that are close. */
   reason?: string;
 }
@@ -921,7 +1012,13 @@ export function askedBy(reading: Pick<BookReading, 'sheets' | 'rows'>): SettleIt
       const party = bookField(row.kind, finding.field)?.party;
       const name = row.values[finding.field] ?? null;
       if (party !== undefined && name !== null)
-        ask({ party, name, candidates: [], reason: finding.message });
+        ask({
+          party,
+          name,
+          candidates: [],
+          reason: finding.message,
+          ...(finding.otherName === undefined ? {} : { otherName: finding.otherName }),
+        });
     }
   }
   return items;
@@ -986,22 +1083,27 @@ export const isAskedAbove = (
   needs: BookSheet['needs'],
   row: RowSays,
 ): boolean =>
+  (finding.askedAs !== undefined && needs.some((need) => need.field === finding.askedAs)) ||
   needs.some((need) => isAskedBy(finding, need, row.kind)) ||
   isWordAsked(finding, needs, row) ||
   (finding.code === 'asked' && needs.some((need) => answersTo(need.field) !== undefined));
 
+/** Asked once for the whole file: what its words mean, and whether investments only its figures name are opened. */
+const isAskedOfTheFile = ({ field }: SheetNeed): boolean =>
+  listAsked(field) !== null || field === 'openHeld';
+
 /**
- * What is asked that the rows of a sheet can wait for: what the sheet itself needs, and what the
- * words of the file mean, which is asked once under the first sheet that has them.
+ * What is asked that the rows of a sheet can wait for: what the sheet itself needs, and what is
+ * asked once for the file, under the first sheet that has it.
  */
 export function needsOver(
   sheets: readonly BookSheet[],
   sheet: BookSheet | undefined,
 ): BookSheet['needs'] {
-  const words = sheets
+  const ofTheFile = sheets
     .filter((one) => one !== sheet && one.use)
-    .flatMap((one) => one.needs.filter((need) => listAsked(need.field) !== null));
-  return [...(sheet?.needs ?? []), ...words];
+    .flatMap((one) => one.needs.filter(isAskedOfTheFile));
+  return [...(sheet?.needs ?? []), ...ofTheFile];
 }
 
 /**
@@ -1033,28 +1135,8 @@ export const isSheetLeftOut = (choices: BookChoices, sheet: string): boolean =>
   choices.sheets?.find((one) => one.sheet === sheet)?.use === false;
 
 /** What a reading still asks. About a sheet the person left out nothing is asked any more. */
-const stillAsked = (reading: BookReading, choices: BookChoices): SettleItem[] =>
+export const stillAsked = (reading: BookReading, choices: BookChoices): SettleItem[] =>
   askedBy(reading).filter((item) => item.is !== 'kind' || !isSheetLeftOut(choices, item.sheet));
-
-/** How many things a file still needs of the person, as its line says it: "2 things to settle". */
-export function thingsToSettle(reading: BookReading, choices: BookChoices): number {
-  const rows = reading.rows.filter((row) => hasOwnProblem(row, reading.sheets)).length;
-  return stillAsked(reading, choices).length + (rows > 0 ? 1 : 0);
-}
-
-/**
- * How many open questions hold no row back: a sheet nobody has said the rows of is not read, two
- * new names that are close are opened as two, a word that is in no list is left empty, and a
- * holding is added without what its totals leave open.
- */
-export const openAnyway = (reading: BookReading, choices: BookChoices): number =>
-  stillAsked(reading, choices).filter((item) => {
-    if (item.is === 'kind') return true;
-    if (item.is === 'name') return item.candidates.length === 0;
-    if (isAboutTotals(item.field)) return true;
-    const list = listAsked(item.field);
-    return list !== null && mayBeEmpty(list);
-  }).length;
 
 /* ---- What can be added ---- */
 
@@ -1241,3 +1323,7 @@ export function neededWords(kind: BookKind, fields = bookFieldsOf(kind)): string
     .map((group) => (group.length > 1 ? 'one of ' : '') + oneOfWords(kind, group));
   return joinList([...required, ...groups]);
 }
+
+/** The rows of a file taken in that wait for an answer: they could not be added as they are. */
+export const rowsToSettle = (file: BookFile): BookRow[] =>
+  file.rows.filter(({ status }) => status === 'flagged');

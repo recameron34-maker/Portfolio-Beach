@@ -1,9 +1,10 @@
 import type { BookKind } from '@pb/contracts';
 import { columnLetters } from '@pb/xlsx';
 import { figureOf } from './figures.js';
+import { PIVOT_ROWS } from './heading-words.js';
 import { fieldsOfHeading, readHeading } from './headings.js';
 import type { HeadingMatch } from './headings.js';
-import { BOOK_KIND_ORDER, BOOK_KIND_SPECS, bookField } from './kinds.js';
+import { READ_KINDS, BOOK_KIND_SPECS, bookField } from './kinds.js';
 import type { BookCell, BookGrid } from './reading.js';
 import { isTotalName } from './rows.js';
 import { isOfSums } from './sections.js';
@@ -23,7 +24,7 @@ const EMPTY: BookCell = { text: '', kind: 'empty', percent: false };
 const isFilled = (cell: BookCell): boolean => cell.kind !== 'empty';
 
 /** Columns side by side, zero-based and inclusive. */
-interface Run {
+export interface Run {
   left: number;
   right: number;
 }
@@ -47,7 +48,7 @@ function runsOf({ rows }: BookGrid, top = 0, end = rows.length): Run[] {
 const isIn = ({ left, right }: Run, column: number): boolean => left <= column && column <= right;
 
 /** The sheet with one side of it left, every cell at its own place. */
-function sideOf(grid: BookGrid, side: Run): BookGrid {
+export function sideOf(grid: BookGrid, side: Run): BookGrid {
   const letters = (column: number): string => columnLetters(column);
   return {
     ...grid,
@@ -62,7 +63,7 @@ function sideOf(grid: BookGrid, side: Run): BookGrid {
 
 /** What names the rows of a table by themselves. A vehicle or a sponsor is of whom they are. */
 const SUBJECTS = new Set(['company', 'fund', 'name']);
-const KINDS = BOOK_KIND_ORDER.filter((kind) => kind === 'deal' || BOOK_KIND_SPECS[kind].figures);
+const KINDS = READ_KINDS.filter((kind) => kind === 'deal' || BOOK_KIND_SPECS[kind].figures);
 
 const namesRows = ({ heading }: TableColumn): boolean =>
   KINDS.some((kind) =>
@@ -98,8 +99,7 @@ interface Whole {
   /** Its rows are the figures of one company, and the column names them. */
   byFigure: boolean;
 }
-function wholeOf(grid: BookGrid): Whole | null {
-  const [table] = tablesOf(grid);
+function wholeOf(table: GridTable | undefined): Whole | null {
   const [first] = table?.columns ?? [];
   if (table === undefined || first === undefined || table.columns.length < 2) return null;
   if (listsFigures(table, first)) return { table, names: first, byFigure: true };
@@ -214,7 +214,7 @@ function isApartFrom({ table, names }: Whole, { table: other, labels }: List): b
 }
 
 /** The rows over a side's headings, with a title that stands alone over the sheet and so over all of it. */
-function withTitles(grid: BookGrid, side: BookGrid, headerTop: number): BookGrid {
+export function withTitles(grid: BookGrid, side: BookGrid, headerTop: number): BookGrid {
   const rows = side.rows.map((own, row) => {
     const all = grid.rows[row] ?? [];
     const isOverAll = !own.some(isFilled) && all.filter(isFilled).length === 1;
@@ -230,6 +230,16 @@ interface Side {
   whole: Whole | null;
   /** Its headings, where it only lists something beside a table, and that table. */
   list: { table: GridTable; beside: Whole } | null;
+  /** Its first table, where it has one, and whether that is a pivot. */
+  table: GridTable | undefined;
+  isPivot: boolean;
+}
+
+/** A side by itself. "Row Labels" is what Excel puts over the first column of a pivot, and nobody else. */
+function sideFrom(run: Run, grid: BookGrid): Side {
+  const [table] = tablesOf(grid);
+  const isPivot = PIVOT_ROWS.test(table?.columns[0]?.heading.text ?? '');
+  return { run, grid, whole: wholeOf(table), list: null, table, isPivot };
 }
 
 /** Marks a side as a list where its rows are not those of a table beside it, and says whether it is one. */
@@ -242,6 +252,9 @@ function isList(side: Side, beside: Whole | undefined): boolean {
 
 /** Whether what stands right of a side has nothing to do with it. */
 function parts(last: Side, next: Side): boolean {
+  // The rows of a pivot are its own, wherever it stands (decision 0041, D51).
+  if (next.isPivot) return last.table !== undefined;
+  if (last.isPivot && next.whole !== null) return true;
   if (next.whole === null) return isList(next, last.whole ?? last.list?.beside);
   if (last.whole !== null) return areApart(last.whole, next.whole);
   return last.list !== null || isList(last, next.whole);
@@ -254,13 +267,11 @@ function sidesOf(grid: BookGrid): Side[] {
   const sides: Side[] = [];
   for (const run of runs) {
     const last = sides.at(-1);
-    const own = sideOf(grid, run);
-    const next: Side = { run, grid: own, whole: wholeOf(own), list: null };
+    const next = sideFrom(run, sideOf(grid, run));
     if (last === undefined || parts(last, next)) sides.push(next);
     else {
       const wider = { left: last.run.left, right: run.right };
-      const both = sideOf(grid, wider);
-      sides[sides.length - 1] = { ...last, run: wider, grid: both, whole: wholeOf(both) };
+      sides[sides.length - 1] = { ...sideFrom(wider, sideOf(grid, wider)), list: last.list };
     }
   }
   return sides;
@@ -268,8 +279,8 @@ function sidesOf(grid: BookGrid): Side[] {
 
 /** The tables on the sides of a sheet, from the left and then from the top; `from` names the first of each. */
 const onSides = (grid: BookGrid, sides: readonly Side[], from = ''): GridTable[] =>
-  sides.flatMap(({ run, grid: own, whole, list }, i) => {
-    const first = i === 0 ? undefined : (whole?.table ?? list?.table);
+  sides.flatMap(({ run, grid: own, whole, list, table: pivot, isPivot }, i) => {
+    const first = i === 0 ? undefined : isPivot ? pivot : (whole?.table ?? list?.table);
     const name =
       first === undefined ? grid.name : `${grid.name}, from column ${columnLetters(run.left)}`;
     const side = first === undefined ? own : withTitles(grid, own, first.headerTop);

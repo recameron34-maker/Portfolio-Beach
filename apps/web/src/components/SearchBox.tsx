@@ -92,7 +92,7 @@ export function SearchBox({
           title="Search everything (press / or Ctrl K)"
           onClick={() => setOpen(true)}
         >
-          Search <kbd aria-hidden="true">/</kbd>
+          <span className="pb-topbar-word">Search</span> <kbd aria-hidden="true">/</kbd>
         </Button>
       )}
       {open ? (

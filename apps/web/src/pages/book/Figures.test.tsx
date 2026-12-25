@@ -134,6 +134,28 @@ describe('the book before and after a file', () => {
     expect(rows[1]?.[0]).toBe('Vehicle: All vehicles');
   });
 
+  it('says beside each vehicle which currency its figures are in, where one is kept in another', async () => {
+    mockApi({ '/api/v1/exports': exportRoute });
+    const taken = file(pool(), pool({ nav: '600000000' }));
+    const [vehicle] = taken.figures!.vehicles;
+    show({
+      ...taken,
+      figures: {
+        ...taken.figures!,
+        vehicles: [vehicle!, { ...vehicle!, name: 'Sample Harbor Fund', currency: 'EUR' }],
+      },
+    });
+    expect(row(/^Sample Harbor/)).toHaveTextContent('EUR 600.0M was EUR 560.3M');
+    const { file: away } = await downloadOf('The book before and after');
+    expect(away.about.get('Currency')).toBe('The one beside each amount, amounts in full');
+    const beside = away.headings.indexOf('Currency');
+    expect(away.rows.map((cells) => [cells[0]?.text, cells[beside]?.text])).toEqual([
+      ['Sample Beach Co-Invest I', 'USD'],
+      ['Sample Harbor Fund', 'EUR'],
+      ['All vehicles', 'USD'],
+    ]);
+  });
+
   it('says why a figure is open, and which positions leave it so', () => {
     show(file(pool(), WITHOUT_A_VALUE));
     const cell = within(row(/^Sample Beach/)).getAllByRole('cell')[3];
